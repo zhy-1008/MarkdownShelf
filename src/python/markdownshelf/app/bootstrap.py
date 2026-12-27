@@ -38,5 +38,6 @@ def main() -> int:
     try:
         return app.exec()
     finally:
+        window.jobs.close()
         if window.logger is not None:
             window.logger.record(Event.APP_STOPPED, op_id=op_id)

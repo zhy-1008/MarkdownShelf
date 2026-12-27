@@ -55,6 +55,8 @@ python -m pytest tests/gui
 
 第一条命令显示主窗口，手动关闭后执行下一条。第二条命令在 Qt 事件循环启动后自动关闭窗口。已在 Windows 11 x64 验证。[应用入口与调试](docs/development/P1.5_application_shell.md)
 
+窗口内后台任务由 `JobDispatcher` 统一调度。用 `python -m pytest tests/gui/test_jobs.py -q -s` 检查心跳、取消与提交顺序。[调度协议](docs/development/P1.6_job_dispatcher.md) · [验证记录](docs/testing/P1.6_job_dispatcher.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

@@ -10,6 +10,8 @@ P1.1 至 P1.4 已结束。P1.5 至 P1.7 按本次用户指示逐项直接提交�
 
 ## 需求与测试
 
+[P1.6 后台任务调度与进度协议](../requirements/ACCEPTANCE_CHECKLIST.md#p16-后台任务调度与进度协议) · [学习文档](../development/P1.6_job_dispatcher.md) · [测试记录](../testing/P1.6_job_dispatcher.md)
+
 [P1.5 PySide6 应用壳](../requirements/ACCEPTANCE_CHECKLIST.md#p15-pyside6-应用壳) · [学习文档](../development/P1.5_application_shell.md) · [测试记录](../testing/P1.5_application_shell.md)
 
 [P1.4 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p14-本地日志与脱敏)列出 REQ-P1.4-01 至 REQ-P1.4-06，覆盖 T12 的日志和 T18 的跨语言诊断与隐私部分。
@@ -59,6 +61,7 @@ P1.1 至 P1.4 已结束。P1.5 至 P1.7 按本次用户指示逐项直接提交�
 
 | 确认事项 | 状态 | 用户回复定位 |
 | --- | --- | --- |
+| P1.6 至 P1.7 本轮继续 | 用户重申直接提交 | 2026-12-27，用户回复「1.6到1.7完成，这次不需要我批准，直接提交即可」。 |
 | 管理文件初始化与 P1.1 方案 v1 | 已批准 | 2026-11-19，MarkdownShelf V1.0 启动会话，用户回复「管理文件初始化 和P1.1 实施」。 |
 | P1.1 补充 clangd 工作区配置 | 用户已提出 | 2026-11-19，用户补充「同时也把clangd配置完成」。 |
 | P1.1 交付验收 | 已验收 | 2026-11-19，用户回复「p1.1验收完成，接下来进行p1.2」。 |
@@ -80,6 +83,8 @@ P1.4 已实现独立的核心诊断值、Python 统一日志、JS 白名单入�
 
 P1.5 模块入口在主线程持有 Qt 应用、翻译器与窗口。日志故障只影响提示，启动与退出共用一个操作 ID。
 
+P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提交边界、主线程错误呈现及关闭清理。
+
 ## 已执行测试
 
 MSVC v143 下，Debug 和 Release 的默认构建与本地缓存干净构建各通过 16 项 CTest、8 项 pytest 和暂存导入，关闭绑定的独立核心通过 16 项 CTest。严格编译、格式检查、错误归档拒绝、静态链接和 clangd 前台 LSP 验证均有记录。[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)
@@ -92,6 +97,8 @@ P1.4 在 Debug 和 Release 各通过 26 项 CTest、62 项 pytest 及暂存扩�
 
 P1.5 Debug 和 Release 各通过 26 项 CTest、65 项 pytest，0 失败、0 跳过。含 3 项 GUI 测试，另在离屏平台复测 3 项通过。 [验证记录](../testing/P1.5_application_shell.md)
 
+P1.6 Debug 和 Release 各通过 26 项 CTest、74 项 pytest，0 失败、0 跳过。Release 可中断等待任务 30 次取消反馈 p95 1.236 ms，清理完成 p95 12.629 ms。[验证记录](../testing/P1.6_job_dispatcher.md)
+
 ## 当前待处理事项与下一步
 
-接续 P1.6。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。
+接续 P1.7。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。
