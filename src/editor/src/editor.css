@@ -1,0 +1,30 @@
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  background: var(--background, Canvas);
+  color: var(--text, CanvasText);
+  font: menu;
+}
+header { display: flex; align-items: center; gap: .5rem; padding: .8rem 1.2rem; }
+button {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: .4rem;
+  padding: .4rem .7rem;
+}
+button:focus-visible, button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#notice { margin-left: auto; }
+main { flex: 1; min-height: 0; }
+section[hidden], section .vditor-toolbar { display: none !important; }
+section.vditor { border: none; }
+.vditor .vditor-reset, .vditor-content {
+  color: var(--text);
+  background-color: var(--background);
+}
+.vditor .vditor-sv { font-family: Consolas, monospace; }
+::selection { color: var(--background); background-color: var(--accent); }

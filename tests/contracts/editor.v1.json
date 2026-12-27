@@ -1,0 +1,22 @@
+{
+  "identity": {
+    "protocol_version": 1,
+    "doc_uuid": "8a7ba921-8190-4d74-8091-a24e45bfac54",
+    "editor_generation": 3
+  },
+  "body_limit": 1048576,
+  "markdown": "笔记📚模板",
+  "utf8_range": [6, 10],
+  "utf16_range": [2, 4],
+  "changed": {
+    "kind": "changed",
+    "edit_seq": 1,
+    "markdown": "笔记📚模板",
+    "position": [2, 4]
+  },
+  "flush": {
+    "kind": "flush",
+    "edit_seq": 1,
+    "request_id": 2
+  }
+}

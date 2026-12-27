@@ -6,9 +6,11 @@
 
 ## 当前功能与阶段
 
-P1.1 至 P1.4 已结束。P1.5 至 P1.7 按本次用户指示逐项直接提交，无需另等交付验收。
+阶段一 P1.1 至 P1.7 已结束。P1.5 至 P1.7 按用户指示逐项直接提交，无需另等交付验收。[阶段一测试与教学汇总](../testing/stage1.md)
 
 ## 需求与测试
+
+[P1.7 本地 WebEngine 编辑器载入和桥接技术验证](../requirements/ACCEPTANCE_CHECKLIST.md#p17-本地-webengine-编辑器载入和桥接技术验证) · [学习文档](../development/P1.7_editor_probe.md) · [测试记录](../testing/P1.7_editor_probe.md)
 
 [P1.6 后台任务调度与进度协议](../requirements/ACCEPTANCE_CHECKLIST.md#p16-后台任务调度与进度协议) · [学习文档](../development/P1.6_job_dispatcher.md) · [测试记录](../testing/P1.6_job_dispatcher.md)
 
@@ -85,6 +87,8 @@ P1.5 模块入口在主线程持有 Qt 应用、翻译器与窗口。日志故�
 
 P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提交边界、主线程错误呈现及关闭清理。
 
+P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m markdownshelf --editor-probe` 运行独立内存样机。验证 IR、纯源码、图片、主题、消息时序、字符偏移和资源隔离。默认入口保持原有应用壳，样机不持久化正文。
+
 ## 已执行测试
 
 MSVC v143 下，Debug 和 Release 的默认构建与本地缓存干净构建各通过 16 项 CTest、8 项 pytest 和暂存导入，关闭绑定的独立核心通过 16 项 CTest。严格编译、格式检查、错误归档拒绝、静态链接和 clangd 前台 LSP 验证均有记录。[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)
@@ -99,6 +103,8 @@ P1.5 Debug 和 Release 各通过 26 项 CTest、65 项 pytest，0 失败、0 跳
 
 P1.6 Debug 和 Release 各通过 26 项 CTest、74 项 pytest，0 失败、0 跳过。Release 可中断等待任务 30 次取消反馈 p95 1.236 ms，清理完成 p95 12.629 ms。[验证记录](../testing/P1.6_job_dispatcher.md)
 
+P1.7 Debug 和 Release 各通过 26 项 CTest、88 项 pytest，含 8 项真实 WebEngine 相关测试。Node.js 4 项测试通过，全部 0 失败、0 跳过。[验证记录](../testing/P1.7_editor_probe.md)
+
 ## 当前待处理事项与下一步
 
-接续 P1.7。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。
+下一功能为 P2.1 库登记、打开、迁移路径与最近库选择。尚未提出或批准实施方案，本轮直接提交授权到 P1.7 为止。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。本轮仅本地验证和提交。

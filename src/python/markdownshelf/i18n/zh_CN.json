@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "locale": "zh_CN",
+  "ir": "即时渲染",
+  "source": "Markdown 源码",
+  "fallback": "为保留原文，已使用源码模式。",
+  "composing": "请先完成输入法组字。",
+  "rejected": "无法确认当前内容，已保留编辑区。请检查长度后重试。",
+  "placeholder": "在这里输入 Markdown",
+  "session": "仅供试用，关闭后不保存"
+}

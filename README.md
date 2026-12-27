@@ -57,6 +57,21 @@ python -m pytest tests/gui
 
 窗口内后台任务由 `JobDispatcher` 统一调度。用 `python -m pytest tests/gui/test_jobs.py -q -s` 检查心跳、取消与提交顺序。[调度协议](docs/development/P1.6_job_dispatcher.md) · [验证记录](docs/testing/P1.6_job_dispatcher.md)
 
+## 本地编辑器样机
+
+使用已暂存扩展和上面的 `PYTHONPATH`。编辑器资源已随仓库提供，运行无需 npm。JS 单测使用 Node.js 24。
+
+```powershell
+python -m markdownshelf --editor-probe
+python -m markdownshelf --editor-probe --smoke-test
+python -m pytest tests/python/test_editor_protocol.py tests/gui/test_editor.py
+node --test src/editor/tests/protocol.test.js
+```
+
+首条命令打开本地 Vditor，可在即时渲染和 Markdown 源码之间切换。**样机仅供试用，关闭后不保存。** 第二条命令会在 WebChannel 收到首次主题确认后自动关闭。GUI 测试需要能运行 Qt WebEngine 子进程的 Windows 会话。
+
+[资源版本与许可](src/editor/THIRD_PARTY.md) · [编辑器桥接讲解](docs/development/P1.7_editor_probe.md) · [阶段一测试汇总](docs/testing/stage1.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

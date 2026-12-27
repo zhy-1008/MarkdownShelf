@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src shelf-asset:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; connect-src 'none'">
+  <title>MarkdownShelf</title>
+  <link rel="stylesheet" href="vditor/dist/index.css">
+  <link rel="stylesheet" href="editor.css">
+  <script defer src="qwebchannel.js"></script>
+  <script defer src="vditor/dist/index.min.js"></script>
+  <script defer id="vditorI18nScriptzh_CN" src="vditor/dist/js/i18n/zh_CN.js"></script>
+  <script defer id="vditorLuteScript" src="vditor/dist/js/lute/lute.min.js"></script>
+  <script defer src="protocol.js"></script>
+  <script defer src="editor.js"></script>
+</head>
+<body>
+  <header>
+    <button id="rendered" type="button" disabled>即时渲染</button>
+    <button id="plain" type="button" disabled>Markdown 源码</button>
+    <span id="notice" role="status">正在载入本地编辑器…</span>
+  </header>
+  <main>
+    <section id="ir"></section>
+    <section id="source" hidden></section>
+  </main>
+</body>
+</html>

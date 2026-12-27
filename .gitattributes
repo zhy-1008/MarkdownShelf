@@ -1,0 +1,4 @@
+# 上游资源和许可按原始字节校验，避免跨平台签出改变换行。
+src/editor/vendor/** -text -whitespace
+src/editor/vendor/**/*.min.js -diff
+src/editor/src/*.gif binary

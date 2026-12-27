@@ -23,6 +23,11 @@ jobs:
         with:
           python-version: '3.12.10'
           architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test editor protocol
+        run: node --test src/editor/tests/protocol.test.js
       - name: Install locked development dependencies
         run: |
           python -m venv .venv

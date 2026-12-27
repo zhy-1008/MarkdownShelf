@@ -1,0 +1,64 @@
+"use strict";
+
+// 样机与 Python 共用 UTF-8 正文字节上限。
+const BODY_LIMIT = 1048576;
+// 仅接受规范小写 UUID。
+const UUID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+// 消息字段须与定义完全相同，数组和空对象不能冒充指定载荷。
+function exact(value, keys) {
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+        && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+// 拒绝非 LF、孤立代理项及按字节超限的编辑缓冲。
+function validText(value) {
+    return typeof value === "string" && value.length <= BODY_LIMIT && !value.includes("\r")
+        && value.isWellFormed() && new TextEncoder().encode(value).length <= BODY_LIMIT;
+}
+
+// 源码使用 UTF-16 半开区间，未建立 IR 映射时允许空值。
+function validPosition(text, position) {
+    return position === null || (Array.isArray(position) && position.length === 2
+        && position[0] <= position[1] && position.every(n => Number.isSafeInteger(n)
+            && n >= 0 && n <= text.length && !/[\uDC00-\uDFFF]/.test(text.charAt(n))));
+}
+
+// 主题只允许约定的三种语义色和递增的版本号。
+function validTheme(theme, generation) {
+    return exact(theme, ["schema_version", "theme_id", "generation", "tokens"])
+        && theme.schema_version === 1 && ["light", "dark"].includes(theme.theme_id)
+        && Number.isSafeInteger(theme.generation) && theme.generation > generation
+        && exact(theme.tokens, ["background", "text", "accent"])
+        && Object.values(theme.tokens).every(v => typeof v === "string" && /^#[\da-f]{6}$/i.test(v));
+}
+
+// 命令必须来自同一文档、代次及当前序号。重复载入和已经处理的刷新不得重放。
+function accepts(command, session) {
+    const common = ["kind", "protocol_version", "doc_uuid", "editor_generation", "edit_seq"];
+    if (!command || command.protocol_version !== 1 || command.doc_uuid !== session.doc_uuid
+        || !UUID_PATTERN.test(command.doc_uuid) || !Number.isSafeInteger(command.editor_generation)
+        || command.editor_generation < 1 || command.editor_generation !== session.editor_generation
+        || !Number.isSafeInteger(command.edit_seq) || command.edit_seq < 0
+        || command.edit_seq !== session.edit_seq) return false;
+    if (command.kind === "load") {
+        return !session.loaded && command.edit_seq === 0 && exact(command, [...common, "markdown"])
+            && validText(command.markdown);
+    }
+    if (!session.loaded) return false;
+    switch (command.kind) {
+        case "flush":
+            return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
+                && command.request_id > session.request;
+        case "select_source":
+            return exact(command, [...common, "position"]) && command.position !== null
+                && validPosition(session.markdown, command.position);
+        case "set_theme":
+            return exact(command, [...common, "theme"]) && validTheme(command.theme, session.theme);
+        default:
+            return false;
+    }
+}
+
+// 浏览器与 Node 测试使用相同的校验实现。
+if (typeof module !== "undefined") module.exports = {validText, validPosition, accepts};

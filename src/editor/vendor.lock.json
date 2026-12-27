@@ -1,0 +1,16 @@
+{
+  "version": "4.0.1",
+  "archive": "https://registry.npmjs.org/vditor/-/vditor-4.0.1.tgz",
+  "archive_sha256": "b72767473a6220c0363abda5845a21762574190a247d07f27281caa07f66745b",
+  "sha256": {
+    "apache-2.0-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "lute-LICENSE": "5a36a4ef787bb02ae700b92030d98411736c5ec3879b75b03fa839b415d1b7d0",
+    "vditor/dist/css/content-theme/dark.css": "79529741d2e94b6dd3dd72bc660f91497127188c8d2aa5bffd28fdbb60b9c7c9",
+    "vditor/dist/css/content-theme/light.css": "9848c5a4d637f1803859b18ece4aa9df17d03a706f3d6416ba729c357d4ee360",
+    "vditor/dist/index.css": "c6e693e24d3c0b472b435d48d9baff62bee62d13f5265723265256e73f310dba",
+    "vditor/dist/index.min.js": "aac93a3647a200b324dbb40734c173893205fe2ed7330336dd376582d33a04cd",
+    "vditor/dist/js/i18n/zh_CN.js": "6a0c07e6c40f934715b0bebcea20bdbbf20c34ba70ab9ea8d22336a1c47ab09c",
+    "vditor/dist/js/lute/lute.min.js": "53b61b051a3dfd9ee5a5010c873233679e139d8e62c49da08b4c2f2c195587cb",
+    "vditor/LICENSE": "c50d6e1944c4c1558ef12a5cfa4f0a4e8c927a56908c1a587c9d60400eef66fe"
+  }
+}
