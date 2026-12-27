@@ -24,6 +24,7 @@ void translate_library_error(std::exception_ptr failure) {
         value.attr("retryable") = py::bool_(error.retryable());
         value.attr("operation_id") = py::str(error.operation_id());
         value.attr("recovery_path") = py::cast(error.recovery_path());
+        value.attr("diagnostic") = py::cast(error.diagnostic());
         PyErr_SetObject(type.ptr(), value.ptr());
     }
 }
@@ -36,6 +37,14 @@ void bind_library(py::module_ &module) {
 
     py::exception<LibraryError>(module, "LibraryError", PyExc_RuntimeError);
     py::register_local_exception_translator(translate_library_error);
+
+    py::class_<LibraryDiagnostic>(module, "LibraryDiagnostic")
+        .def_readonly("op_id", &LibraryDiagnostic::op_id)
+        .def_property_readonly("code",
+                               // 只暴露稳定错误码，Python 端不需要持有 C++ 枚举。
+                               [](const LibraryDiagnostic &value) {
+                                   return py::str(library_error_code_name(value.code));
+                               });
 
     py::class_<LibraryInfo>(module, "LibraryInfo")
         .def_readonly("root", &LibraryInfo::root)

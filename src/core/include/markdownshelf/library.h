@@ -32,6 +32,14 @@ enum class LibraryErrorCode {
 // 返回用于跨语言传输的英文错误码名称。
 std::string_view library_error_code_name(LibraryErrorCode code) noexcept;
 
+// 可跨线程传给日志汇总端的自有值，只保留关联标识和受限错误类别。
+struct LibraryDiagnostic {
+    // 对应用户可见错误的操作 ID，供不同层关联同一次失败。
+    std::string op_id;
+    // 保存核心枚举，绑定按正式契约转换成稳定代码。
+    LibraryErrorCode code;
+};
+
 // 保存一次库操作的错误契约，自有字符串和恢复路径可跨线程读取。
 class LibraryError : public std::runtime_error {
   public:
@@ -46,6 +54,8 @@ class LibraryError : public std::runtime_error {
     bool retryable() const noexcept;
     // 返回本次失败操作的 ID，借用至异常对象销毁前。
     const std::string &operation_id() const noexcept;
+    // 返回独立诊断值，异常销毁后仍可使用，不包含消息和恢复路径。
+    LibraryDiagnostic diagnostic() const;
     // 返回回滚或清理时保留的目录位置，无保留目录时为空。
     const std::optional<std::filesystem::path> &recovery_path() const noexcept;
 

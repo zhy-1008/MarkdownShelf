@@ -215,6 +215,11 @@ const std::string &LibraryError::operation_id() const noexcept {
     return operation_id_;
 }
 
+// 只复制本次失败已有的操作 ID 和类别，避免序列化整份异常。
+LibraryDiagnostic LibraryError::diagnostic() const {
+    return {operation_id_, code_};
+}
+
 // 返回需要在失败提示中展示的保留目录。
 const std::optional<fs::path> &LibraryError::recovery_path() const noexcept {
     return recovery_path_;

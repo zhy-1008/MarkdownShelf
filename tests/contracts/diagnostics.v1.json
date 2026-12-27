@@ -1,0 +1,13 @@
+{
+  "contract_version": 1,
+  "fields": ["ts_utc", "level", "layer", "instance_id", "op_id", "event", "code", "elapsed_ms"],
+  "library_error": {"layer": "cpp", "event": "library.error", "code": "InvalidInput", "level": "ERROR"},
+  "editor": {"code": "EditorReady", "elapsed_ms": 58},
+  "private_samples": [
+    "私人正文📚",
+    "data:image/png;base64,UE5HLVNFQ1JFVA==",
+    "不可记录的搜索词",
+    "Traceback (most recent call last): 私密栈",
+    "E:\\private\\恢复目录"
+  ]
+}

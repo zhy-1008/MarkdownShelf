@@ -71,6 +71,20 @@ std::int64_t scalar_integer(db::Connection &connection, std::string_view sql) {
     return statement.column_int64(0).value();
 }
 
+// 复制诊断值后销毁带恢复路径的异常，确认操作 ID 未被重建且诊断可独立读取。
+TEST(LibraryDiagnosticTest, KeepsOriginalOperationAfterErrorLifetime) {
+    std::string expected;
+    // 让错误对象在返回时销毁，以便检测错误的借用关系。
+    const auto diagnostic = [&] {
+        const LibraryError error(Code::io_error, "test.private", fs::path(L"private-path"));
+        expected = error.operation_id();
+        return error.diagnostic();
+    }();
+    EXPECT_FALSE(expected.empty());
+    EXPECT_EQ(expected, diagnostic.op_id);
+    EXPECT_EQ("IoError", library_error_code_name(diagnostic.code));
+}
+
 // 验证 Unicode 名称、成套产物、数据库初始元信息和重新打开。
 TEST_F(LibraryTest, CreatesAndReopensConsistentFolder) {
     const auto parent_alias = root_ / L".";

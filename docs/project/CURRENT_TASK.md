@@ -6,15 +6,24 @@
 
 ## 当前功能与阶段
 
-P1.3 文件夹库初始化与检查，实施方案 v1 已实现并完成本机验证，等待用户验收。P1.2 已由用户验收。
+P1.4 本地日志与脱敏，实施方案 v1 已实现并完成本机验证，等待用户验收。P1.1 至 P1.3 已验收。
 
 ## 需求与测试
+
+[P1.4 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p14-本地日志与脱敏)列出 REQ-P1.4-01 至 REQ-P1.4-06，覆盖 T12 的日志和 T18 的跨语言诊断与隐私部分。
 
 [P1.3 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p13-文件夹库初始化与检查)列出 REQ-P1.3-01 至 REQ-P1.3-07，关联 T01 的文件夹库部分、T11 的未来 schema 拒绝写入和 T18 的 C++/Python 契约。另见 [P1.3 学习文档](../development/P1.3_library_foundation.md)和 [P1.3 验证记录](../testing/P1.3_library_foundation.md)。
 
 [P1.2 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p12-c-sqlite-基础)包含 REQ-P1.2-01 至 REQ-P1.2-06 和对应测试。另见 [P1.2 学习文档](../development/P1.2_sqlite_foundation.md)、[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)和[决策记录](DECISIONS.md)。前置功能见 [P1.1 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p11-可重复构建与最小绑定)及 [P1.1 验证记录](../testing/P1.1_build_and_abi.md)。
 
-## P1.3 实施方案 v1
+## P1.4 实施方案 v1
+
+- 依据 V4.0 §2.1–2.4、§3.4、§4.2、§9.1、§10.1–10.2 和 §11.1。复用 P1.3 的库异常操作 ID 和真实绑定。核心返回结构化诊断值，Python 统一校验并写入本地 UTF-8 JSON 行，JS 入口只接收白名单诊断码和耗时。
+- 在 `src/core/include/markdownshelf/library.h`、`src/core/domain/library.cpp` 和 `src/bindings/library.cpp` 提供诊断契约。在 `src/python/markdownshelf/app/` 实现日志接口、五级过滤和目录选择。安装版使用本地应用数据目录，便携版使用旁置 `profile/logs`。默认 INFO。
+- 线程锁与 Windows 文件锁共同保护写入和轮转。上限按 10,000,000 字节计算，保留当前文件和五份历史。限制字段和取值，拒绝自由文本。失败返回可区分的诊断结果，不改变业务结果。
+- 在 `tests/cpp/`、`tests/python/` 和 `tests/contracts/` 验证真实绑定、操作关联、隐私、容量、并发和故障恢复。执行两套严格构建、CTest、暂存导入、pytest、独立核心、格式与差异检查。交付自审、Deep 讲解、学习文档及验证记录。真实 WebChannel 和设置界面分别由 P1.7 和 P3.23 接入。§8.3 升级保护包位置的日志呈现留待 P4.9 方案核对。
+
+## P1.3 已验收方案 v1
 
 - **依据与前置。** V4.0 §2.1–2.4、§3.1–3.4、§6.2、§8.3、§9.1、§10.1 和 §10.2。沿用 P1.1 的 Windows x64、MSVC v143、C++17 和 pybind11，以及 P1.2 的 SQLite RAII、事务和迁移执行器。通过 §10.3 和 §10.5 核对与登记、独占协调及升级的交付边界。
 - **创建与格式。** `Library.create(parent, name) -> LibraryInfo` 使用 C++ 初始化 `library.json`、`library.db` 和 `assets/`。清单为 UTF-8 JSON，固定魔数 `MarkdownShelfLibrary`，拟定 `format_version=1`、初始 schema `user_version=1` 与 `application_id=0x4D53484C`（MSHL）。清单与 DB 共用同一 UUID 和创建时刻，分别使用带毫秒及 `Z` 的 UTC 文本和 UTC epoch 毫秒。显示名存于 `library_meta`。`0001_initial.sql` 建立规格所列的单行元数据，`content_epoch` 和 `search_index_version` 初始为 0，活动 FTS 槽初始为空。业务表随所属功能增加迁移。清单拟用现有 SQLite 的 JSON 函数在隔离内存连接中解析和生成，校验 UTF-8、字段类型与重复必填键，复用已锁定的构建依赖。
@@ -42,13 +51,17 @@ P1.3 文件夹库初始化与检查，实施方案 v1 已实现并完成本机�
 | P1.2 方案 v1 | 已批准 | 2026-11-19，用户回复「批准 P1.2 方案 v1」。 |
 | P1.2 交付验收 | 已验收 | 2026-11-19，用户回复「p1.2验收完成，接下来进行p1.3」。 |
 | P1.3 实施方案 v1 | 已批准 | 2026-11-20，用户回复「批准 P1.3 方案 v1」。 |
-| P1.3 交付验收 | 等待用户验收 | 2026-11-20，当前会话提交本机测试、自审、源码讲解和学习文档。 |
+| P1.3 交付验收 | 已验收 | 2026-12-27，用户回复「确认 P1.3 验收，继续按原流程逐项推进」。 |
+| P1.4 实施方案 v1 | 已批准 | 2026-12-27，用户回复「批准 P1.4 方案 v1」。 |
+| P1.4 交付验收 | 等待用户验收 | 2026-12-27，已完成实现、自审、验证和学习文档。 |
 
 ## 已完成内容
 
 P1.1 和 P1.2 已验收。P1.2 已实现 SQLite 3.54.1 静态编入核心、连接与语句 RAII、事务提交与回滚、逐步版本迁移及 FTS5 tokenizer 注册入口。已完成源码自审、学习文档和测试证据关联。
 
 P1.3 已实现文件夹库创建、检查、打开与关闭。复用 SQLite 迁移和连接，增加 Windows 路径身份校验、暂存发布与回滚、真实文件租约、Python 值类型和结构化错误。已完成代码自审与需求证据关联。
+
+P1.4 已实现独立的核心诊断值、Python 统一日志、JS 白名单入口、等级与路径选择、共享轮转和故障恢复。[学习文档](../development/P1.4_local_logging.md)和[验证记录](../testing/P1.4_local_logging.md)已关联。
 
 ## 已执行测试
 
@@ -58,6 +71,8 @@ P1.3 在 Debug 和 Release 各通过 25 项 CTest、39 项 pytest 和真实暂�
 
 2026-11-25 修正托管工作流 #3 暴露的两个 C++ 路径断言。Debug、Release 和独立核心在正常路径与大小写别名下均各通过 25 项 CTest。Debug 和 Release 的暂存扩展导入及各 39 项 pytest 均通过。[路径断言复测](../testing/P1.3_library_foundation.md#windows-路径断言复测)
 
+P1.4 在 Debug 和 Release 各通过 26 项 CTest、62 项 pytest 及暂存扩展导入。独立核心通过 26 项 CTest。严格编译、格式和依赖检查通过。[P1.4 验证记录](../testing/P1.4_local_logging.md)
+
 ## 当前待处理事项与下一步
 
-等待用户确认 P1.3 验收。路径断言修正后的托管 GitHub Actions 待运行，其他未运行项见 P1.3 验证记录。
+等待用户确认 P1.4 验收。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。

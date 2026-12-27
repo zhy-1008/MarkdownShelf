@@ -43,6 +43,12 @@ $files = (Get-ChildItem src/core, src/bindings, tests/cpp -Recurse -File -Includ
 clang-format --dry-run --Werror @files
 ```
 
+## 本地日志
+
+Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。
+
+[文件夹库与租约](docs/development/P1.3_library_foundation.md) · [日志接口与调试](docs/development/P1.4_local_logging.md) · [日志验证记录](docs/testing/P1.4_local_logging.md)
+
 ## VS Code 与 clangd
 
 用 VS Code 打开仓库根目录，启用 clangd 扩展。上面的 `cmake --preset win-x64-debug` 在配置时生成 `build/win-x64-debug/compile_commands.json`，clangd 随后即可使用真实编译参数。Release 预设也生成自己的数据库，工作区默认使用 Debug。
