@@ -43,6 +43,18 @@ $files = (Get-ChildItem src/core, src/bindings, tests/cpp -Recurse -File -Includ
 clang-format --dry-run --Werror @files
 ```
 
+## 启动桌面应用
+
+使用上面的虚拟环境和绝对路径 `PYTHONPATH`，如果从旧版工作区更新，请重新执行锁文件安装并暂存扩展。
+
+```powershell
+python -m markdownshelf
+python -m markdownshelf --smoke-test
+python -m pytest tests/gui
+```
+
+第一条命令显示主窗口，手动关闭后执行下一条。第二条命令在 Qt 事件循环启动后自动关闭窗口。已在 Windows 11 x64 验证。[应用入口与调试](docs/development/P1.5_application_shell.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

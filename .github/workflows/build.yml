@@ -44,7 +44,7 @@ jobs:
           cmake --install build/%PRESET% --prefix "%STAGE%" || exit /b 1
           set "PYTHONPATH=%STAGE%;%CD%\src\python"
           .venv\Scripts\python.exe -c "from pathlib import Path; import os, _markdownshelf_core as m; p = Path(m.__file__).resolve(); assert p.suffix == '.pyd' and p.parent == Path(os.environ['STAGE']).resolve(); print(p)" || exit /b 1
-          .venv\Scripts\python.exe -m pytest tests/python || exit /b 1
+          .venv\Scripts\python.exe -m pytest tests/python tests/gui || exit /b 1
           if /I "%PRESET%"=="win-x64-debug" (
             cmake --preset win-x64-debug -B build/win-x64-core-only -DMARKDOWNSHELF_BUILD_BINDINGS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DMARKDOWNSHELF_STRICT=ON || exit /b 1
             cmake --build build/win-x64-core-only || exit /b 1

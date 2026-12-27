@@ -6,15 +6,29 @@
 
 ## 当前功能与阶段
 
-P1.4 本地日志与脱敏，实施方案 v1 已实现并完成本机验证，等待用户验收。P1.1 至 P1.3 已验收。
+P1.1 至 P1.4 已结束。P1.5 至 P1.7 按本次用户指示逐项直接提交，无需另等交付验收。
 
 ## 需求与测试
+
+[P1.5 PySide6 应用壳](../requirements/ACCEPTANCE_CHECKLIST.md#p15-pyside6-应用壳) · [学习文档](../development/P1.5_application_shell.md) · [测试记录](../testing/P1.5_application_shell.md)
 
 [P1.4 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p14-本地日志与脱敏)列出 REQ-P1.4-01 至 REQ-P1.4-06，覆盖 T12 的日志和 T18 的跨语言诊断与隐私部分。
 
 [P1.3 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p13-文件夹库初始化与检查)列出 REQ-P1.3-01 至 REQ-P1.3-07，关联 T01 的文件夹库部分、T11 的未来 schema 拒绝写入和 T18 的 C++/Python 契约。另见 [P1.3 学习文档](../development/P1.3_library_foundation.md)和 [P1.3 验证记录](../testing/P1.3_library_foundation.md)。
 
 [P1.2 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p12-c-sqlite-基础)包含 REQ-P1.2-01 至 REQ-P1.2-06 和对应测试。另见 [P1.2 学习文档](../development/P1.2_sqlite_foundation.md)、[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)和[决策记录](DECISIONS.md)。前置功能见 [P1.1 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p11-可重复构建与最小绑定)及 [P1.1 验证记录](../testing/P1.1_build_and_abi.md)。
+
+## P1.5 至 P1.7 实施方案 v1（已批准）
+
+2026-12-27 用户已批准以下三项方案。用户已免除逐项交付验收。每项沿用独立实现、测试、自审、Deep 讲解、文档和本地提交。实际结果按功能记录。
+
+| 功能与拟新增编号 | 范围、接口与前置 | 验证和边界 |
+| --- | --- | --- |
+| P1.5，REQ-P1.5-01 至 04 | §2.1–2.4、§9.1、§10.2、§12。锁定 PySide6 和 pytest-qt，复用现有扩展与日志，在 `src/python/markdownshelf/` 提供主线程持有的简体中文窗口和模块入口。 | T16、T18 的入口部分。`python -m markdownshelf` 和 `python -m pytest tests/gui` 检查启动、退出、日志异常和退出码。完整设计系统和欢迎页仍归 P3。 |
+| P1.6，REQ-P1.6-01 至 05 | §3.3–3.4、§9.1–9.3、§10.2。在 `jobs/` 提供有界调度、任务票据、合并进度和取消。按库串行写，Qt 主线程呈现状态。 | T17、T18 的调度部分。用 pytest-qt 验证心跳、排队上限、取消时机、迟到结果、错误呈现和关闭清理。实际导入、备份与索引负载在所属功能复验。 |
+| P1.7，REQ-P1.7-01 至 06 | §2.3–2.4、§5.1–5.2、§5.4、§6.3、§9.1、§10.2、§12。在 `src/editor/` 锁定本地 Vditor 资源和许可，接入受限的 Qt WebEngine 与 WebChannel。 | T03、T06、T18 的技术验证。JS 单测和实际 WebEngine 验证离线 IR、纯源码、中文与非 BMP 偏移、SVG/GIF、无效消息和外部请求拦截。此样机不提前实现业务持久化、正式编辑器与资产管理。 |
+
+每项执行受影响的 CTest 和 pytest 回归，按功能更新需求清单、学习文档及验证记录。设计规格保持原样。
 
 ## P1.4 实施方案 v1
 
@@ -53,7 +67,8 @@ P1.4 本地日志与脱敏，实施方案 v1 已实现并完成本机验证，�
 | P1.3 实施方案 v1 | 已批准 | 2026-11-20，用户回复「批准 P1.3 方案 v1」。 |
 | P1.3 交付验收 | 已验收 | 2026-12-27，用户回复「确认 P1.3 验收，继续按原流程逐项推进」。 |
 | P1.4 实施方案 v1 | 已批准 | 2026-12-27，用户回复「批准 P1.4 方案 v1」。 |
-| P1.4 交付验收 | 等待用户验收 | 2026-12-27，已完成实现、自审、验证和学习文档。 |
+| P1.5 至 P1.7 方案 v1 | 全部已批准 | 2026-12-27，用户回复「批准 P1.5 至 P1.7 全部方案，直接执行。」 |
+| P1.4 交付与本轮范围 | 用户确认继续 | 2026-12-27，用户回复「继续，之后这几块内容不需要我验收，直接提交即可」。该例外仅适用于本轮至 P1.7。 |
 
 ## 已完成内容
 
@@ -62,6 +77,8 @@ P1.1 和 P1.2 已验收。P1.2 已实现 SQLite 3.54.1 静态编入核心、连�
 P1.3 已实现文件夹库创建、检查、打开与关闭。复用 SQLite 迁移和连接，增加 Windows 路径身份校验、暂存发布与回滚、真实文件租约、Python 值类型和结构化错误。已完成代码自审与需求证据关联。
 
 P1.4 已实现独立的核心诊断值、Python 统一日志、JS 白名单入口、等级与路径选择、共享轮转和故障恢复。[学习文档](../development/P1.4_local_logging.md)和[验证记录](../testing/P1.4_local_logging.md)已关联。
+
+P1.5 模块入口在主线程持有 Qt 应用、翻译器与窗口。日志故障只影响提示，启动与退出共用一个操作 ID。
 
 ## 已执行测试
 
@@ -73,6 +90,8 @@ P1.3 在 Debug 和 Release 各通过 25 项 CTest、39 项 pytest 和真实暂�
 
 P1.4 在 Debug 和 Release 各通过 26 项 CTest、62 项 pytest 及暂存扩展导入。独立核心通过 26 项 CTest。严格编译、格式和依赖检查通过。[P1.4 验证记录](../testing/P1.4_local_logging.md)
 
+P1.5 Debug 和 Release 各通过 26 项 CTest、65 项 pytest，0 失败、0 跳过。含 3 项 GUI 测试，另在离屏平台复测 3 项通过。 [验证记录](../testing/P1.5_application_shell.md)
+
 ## 当前待处理事项与下一步
 
-等待用户确认 P1.4 验收。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。
+接续 P1.6。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。

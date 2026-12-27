@@ -1,2 +1,3 @@
 [tool.pytest.ini_options]
-testpaths = ["tests/python"]
+testpaths = ["tests/python", "tests/gui"]
+qt_api = "pyside6"
