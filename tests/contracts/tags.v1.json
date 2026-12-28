@@ -1,0 +1,7 @@
+{
+  "contract_version": 1,
+  "equivalent": [["Straße", "STRASSE"], ["École", "e\u0301COLE"], ["Σ", "ς"], ["İ", "i\u0307"], ["ﬀ", "ff"]],
+  "different": [["ı", "i"], ["Ａ", "A"]],
+  "conflict": {"code": "InvalidInput", "message_key": "tag.name_conflict"},
+  "deleted": {"active_documents": 2, "trashed_documents": 1, "added_links": 0, "removed_links": 3, "retained_uuid": null}
+}

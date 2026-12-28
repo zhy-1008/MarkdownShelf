@@ -1,0 +1,19 @@
+# 阶段二核心业务验证进度
+
+2026-12-28 已完成 P2.1 至 P2.5。表中为每个功能提交时单套配置的通过数，Debug 和 Release 各执行一遍，最终均无失败和跳过。P2.1 的 pytest 范围为 tests/python，之后包含 tests/gui。各行是当时的累计回归，不能相加作为独立用例数。
+
+| 功能 | 产品验收范围 | CTest | pytest | 教学与证据 |
+| --- | --- | ---: | ---: | --- |
+| P2.1 库登记、打开、迁移路径与最近库选择 | T01 | 26 | 74 | [讲解](../development/P2.1_library_registry.md) · [验证](P2.1_library_registry.md) |
+| P2.2 单库独占、同库激活与异库并行 | T01 | 27 | 97 | [讲解](../development/P2.2_library_instance.md) · [验证](P2.2_library_instance.md) |
+| P2.3 文档创建、读写、revision 与列表分页 | T02、T04 | 29 | 109 | [讲解](../development/P2.3_documents.md) · [验证](P2.3_documents.md) |
+| P2.4 分类树、独立排序与安全删除 | T02 | 31 | 115 | [讲解](../development/P2.4_categories.md) · [验证](P2.4_categories.md) |
+| P2.5 标签定义管理 | T15 | 33 | 118 | [讲解](../development/P2.5_tags.md) · [验证](P2.5_tags.md) |
+
+## 本轮交付边界
+
+- 本机 Windows 完成了跨进程竞争、真实窗口激活、物理副本冲突和搬迁测试。跨机迁移、恢复与安装环境留待对应交付单元复验。
+- 新建库使用 schema 2。第一版测试库在实现保护快照和受保护升级前保留原样。旧库检测、未来版本拒绝和错误库不登记均有本机测试。
+- 分类及标签用实际 SQLite FTS5 夹具验证已有活动投影的事务一致性，回收站通过隔离测试数据模拟。尚未交付 P2.6–P2.11、书架界面及正式搜索。上述产品验收 ID 仍有后续功能共同承担的部分。
+
+完整需求映射见[验收清单](../requirements/ACCEPTANCE_CHECKLIST.md)，下一项见[当前任务](../project/CURRENT_TASK.md)。

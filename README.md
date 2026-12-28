@@ -80,6 +80,8 @@ node --test src/editor/tests/protocol.test.js
 
 用 `core.Taxonomy(session)` 维护分类，`core.LibrarySettings(session)` 读取库默认与分类独立排序。分类删除前可用 `preview_delete_category` 获取影响数量和冲突名称。[分类树与安全删除](docs/development/P2.4_categories.md)
 
+同一个 `Taxonomy` 服务提供标签的创建、分页、改名、删除预览与删除。新文档可以用 `tag_uuids` 指定初始标签。[标签定义与引用](docs/development/P2.5_tags.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

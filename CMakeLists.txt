@@ -90,6 +90,7 @@ add_library(markdownshelf_core STATIC
     src/core/domain/documents.cpp
     src/core/domain/categories.cpp
     src/core/domain/settings.cpp
+    src/core/domain/tags.cpp
     src/core/platform/library_files_win.cpp
     src/core/platform/session_lock_win.cpp
     src/core/migrations/migrations.cpp)
@@ -127,6 +128,7 @@ if(BUILD_TESTING)
         tests/cpp/test_sqlite.cpp
         tests/cpp/test_documents.cpp
         tests/cpp/test_categories.cpp
+        tests/cpp/test_tags.cpp
         tests/cpp/test_library.cpp)
     target_include_directories(markdownshelf_core_tests SYSTEM PRIVATE "${sqlite_source_dir}")
     target_link_libraries(markdownshelf_core_tests PRIVATE markdownshelf_core GTest::gtest_main)

@@ -32,6 +32,52 @@ struct CategoryDeleteResult {
     std::int64_t content_epoch;
 };
 
+// 独立于数据库连接的标签管理行，包含空标签。
+struct TagSummary {
+    // 标签的稳定标识。
+    std::string uuid;
+    // 用户选择的显示大小写。
+    std::string name;
+    // 关联的活跃文档数，排除回收站。
+    std::int64_t active_documents;
+};
+
+// 按规范名称键升序读取的分页参数。
+struct TagListQuery {
+    // 每页 1 到 200 项。
+    int page_size = 50;
+    // 首页省略，后续使用同一版本的游标。
+    std::optional<PageCursor> cursor = std::nullopt;
+};
+
+// 同一事务读取的标签数据和翻页状态。
+struct TagPage {
+    // 当前页的标签及活跃计数。
+    std::vector<TagSummary> items;
+    // 末页为空，否则供下一页使用。
+    std::optional<PageCursor> cursor;
+    // 当前读快照版本。
+    std::int64_t content_epoch;
+};
+
+// 给删除预览和提交确认使用的关联变化统计，字段均为自有值。
+struct TagMutationResult {
+    // 受影响的活跃文档数。
+    std::int64_t active_documents;
+    // 受影响的回收站文档数。
+    std::int64_t trashed_documents;
+    // 新增关联条数，普通删除为零。
+    std::int64_t added_links;
+    // 移除的关联条数，预览时为预计数。
+    std::int64_t removed_links;
+    // 保留的标签 UUID，普通删除为空。
+    std::optional<std::string> retained_uuid;
+    // 移除的标签 UUID。
+    std::optional<std::string> removed_uuid;
+    // 预览对应读快照，提交对应写入后的内容版本。
+    std::int64_t content_epoch;
+};
+
 // 分类与标签的同步服务，借用调用方保持存活的会话，关闭后不可再用。
 class Taxonomy {
   public:
@@ -50,6 +96,16 @@ class Taxonomy {
     CategoryDeleteResult preview_delete_category(std::string uuid);
     // 写事务内重新预检，只删除目标节点，冲突或任何写失败时整笔回滚。
     CategoryDeleteResult delete_category(std::string uuid);
+    // 按唯一名称键分页读取所有标签，跨库和过期游标无效。
+    TagPage list_tags(TagListQuery query = {});
+    // 去除首尾空白后保留显示形式，规范键与现有标签冲突时拒绝创建。
+    TagSummary create_tag(std::string name);
+    // 更新同一 UUID 的显示名和规范键，其他标签已占用该键时失败。
+    TagSummary rename_tag(std::string uuid, std::string new_name);
+    // 只读预览待移除的关系数，不改变结果版本。
+    TagMutationResult preview_delete_tag(std::string uuid);
+    // 删除定义和包括回收站在内的全部关联，保留文档及其他标签。
+    TagMutationResult delete_tag(std::string uuid);
 
   private:
     // 由上层管理生命期，同库操作在核心内串行。
