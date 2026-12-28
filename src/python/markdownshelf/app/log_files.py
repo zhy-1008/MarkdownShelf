@@ -1,14 +1,11 @@
-import errno
-import msvcrt
 import os
 import re
 import stat
-import threading
-import time
-from contextlib import contextmanager
 from enum import Enum, auto
 from pathlib import Path
-from typing import BinaryIO, Iterator
+from typing import BinaryIO
+
+from .profile_lock import exclusive
 
 
 # 单个日志的字节预算包括行末换行符。
@@ -19,8 +16,6 @@ _MAX_LINE_BYTES = 512
 HISTORY_COUNT = 5
 # 只管理应用生成的定长编号文件，按文件名排序即可确定新旧。
 _FILE_NAME = re.compile(r"markdownshelf-([0-9]{16})\.jsonl")
-# 当前进程内的各日志对象共享锁，避免线程同时竞争系统锁。
-_THREAD_LOCK = threading.Lock()
 # 系统锁的最长竞争等待时间，单位为秒。
 _LOCK_TIMEOUT = 0.25
 
@@ -54,34 +49,6 @@ def log_directory(executable: Path) -> Path:
     if not stat.S_ISREG(mode):
         raise OSError("log.invalid_portable_flag")
     return executable.parent / "profile" / "logs"
-
-
-# 在稳定的独立文件上锁定第一个字节。文件关闭释放锁，进程退出后无需清除标志。
-@contextmanager
-def _exclusive(directory: Path) -> Iterator[bool]:
-    deadline = time.monotonic() + _LOCK_TIMEOUT
-    if not _THREAD_LOCK.acquire(timeout=_LOCK_TIMEOUT):
-        yield False
-        return
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        with (directory / ".markdownshelf.lock").open("a+b", buffering=0) as lock:
-            lock.seek(0)
-            while True:
-                try:
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError as error:
-                    if error.errno not in (errno.EACCES, errno.EDEADLK, errno.EAGAIN):
-                        raise
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        yield False
-                        return
-                    time.sleep(min(0.005, remaining))
-            yield True
-    finally:
-        _THREAD_LOCK.release()
 
 
 # 向已加锁的无缓冲二进制文件追加一行。短写或磁盘错误时恢复原长度并向上报告。
@@ -152,7 +119,7 @@ def _write_line(directory: Path, line: bytes) -> LogResult:
     if len(line) > min(_MAX_LINE_BYTES, MAX_BYTES):
         return LogResult.REJECTED
     try:
-        with _exclusive(directory) as acquired:
+        with exclusive(directory, _LOCK_TIMEOUT) as acquired:
             if not acquired:
                 return LogResult.BUSY
             _write_locked(directory, line)

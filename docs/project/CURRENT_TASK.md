@@ -6,9 +6,13 @@
 
 ## 当前功能与阶段
 
+阶段二已完成至 P2.1。本次免逐项批准与验收。
+
 阶段一 P1.1 至 P1.7 已结束。P1.5 至 P1.7 按用户指示逐项直接提交，无需另等交付验收。[阶段一测试与教学汇总](../testing/stage1.md)
 
 ## 需求与测试
+
+[P2.1 库登记、打开、迁移路径与最近库选择](../development/P2.1_library_registry.md) · [测试与需求证据](../testing/P2.1_library_registry.md)
 
 [P1.7 本地 WebEngine 编辑器载入和桥接技术验证](../requirements/ACCEPTANCE_CHECKLIST.md#p17-本地-webengine-编辑器载入和桥接技术验证) · [学习文档](../development/P1.7_editor_probe.md) · [测试记录](../testing/P1.7_editor_probe.md)
 
@@ -21,6 +25,18 @@
 [P1.3 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p13-文件夹库初始化与检查)列出 REQ-P1.3-01 至 REQ-P1.3-07，关联 T01 的文件夹库部分、T11 的未来 schema 拒绝写入和 T18 的 C++/Python 契约。另见 [P1.3 学习文档](../development/P1.3_library_foundation.md)和 [P1.3 验证记录](../testing/P1.3_library_foundation.md)。
 
 [P1.2 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p12-c-sqlite-基础)包含 REQ-P1.2-01 至 REQ-P1.2-06 和对应测试。另见 [P1.2 学习文档](../development/P1.2_sqlite_foundation.md)、[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)和[决策记录](DECISIONS.md)。前置功能见 [P1.1 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p11-可重复构建与最小绑定)及 [P1.1 验证记录](../testing/P1.1_build_and_abi.md)。
+
+## P2.1 至 P2.5 实施方案
+
+2026-12-28 用户授权本轮五项依次直接提交。每项独立测试、自审、讲解与提交，适用 §1.1–1.2、§2.1–2.4、§9.1、§10.1、§10.3。按 README 在 Debug、Release 暂存扩展运行对应 pytest 和 CTest，修改 C++ 时严格构建并检查格式。需求编号按功能各列 01 至 04，详见验收清单。
+
+| 功能与需求 | 依据与模块 | 核心约束、验收与交付边界 |
+| --- | --- | --- |
+| P2.1 · REQ-P2.1-01–04 | §3.1–3.2、§4.2、§11.1，Python app/registry.py、P1.3 会话 | T01。原子合并、按最近成功打开排序、搬迁重定位、同 UUID 副本冲突、错误和失败不登记。欢迎页归 P3.3。 |
+| P2.2 · REQ-P2.2-01–04 | §3.1–3.4，core/platform、domain/library.cpp、app/instance.py、bootstrap.py | T01。UUID 专线程互斥和路径锁，两进程激活、启动竞争、异库并行、异常释放。仅预留备份分发，实际快照归 P4。 |
+| P2.3 · REQ-P2.3-01–04 | §3.3–3.4、§4.1、§5.3、§6.2、§8.3，migrations、domain、bindings | T02、T04。建立文档与所需关系表，事务校验 revision，验证 LF、摘要、排序分页与失效。旧库保护升级归 P4.9，禁止直接就地改写。 |
+| P2.4 · REQ-P2.4-01–04 | §3.3–3.4、§4.1–4.2、§5.4、§6.2，domain/categories、bindings | T02。防环重排、删除提升、保文档和链接、按 UUID 存取排序及故障回滚。已有活动投影与 epoch 同事务，搜索及重建归 P2.10–11。 |
+| P2.5 · REQ-P2.5-01–04 | §3.3–3.4、§4.4、§6.2，domain/tags、bindings | T15。NFC 与大小写折叠、管理分页、活跃和回收站引用、故障回滚。独立关联编辑和合并归 P2.6–7。 |
 
 ## P1.5 至 P1.7 实施方案 v1（已批准）
 
@@ -64,6 +80,7 @@
 | 确认事项 | 状态 | 用户回复定位 |
 | --- | --- | --- |
 | P1.6 至 P1.7 本轮继续 | 用户重申直接提交 | 2026-12-27，用户回复「1.6到1.7完成，这次不需要我批准，直接提交即可」。 |
+| P2.1 至 P2.5 本轮直接提交 | 免逐项批准和等待验收 | 2026-12-28，用户回复「2.1到2.5完成，这次不需要我批准，直接提交即可」。 |
 | 管理文件初始化与 P1.1 方案 v1 | 已批准 | 2026-11-19，MarkdownShelf V1.0 启动会话，用户回复「管理文件初始化 和P1.1 实施」。 |
 | P1.1 补充 clangd 工作区配置 | 用户已提出 | 2026-11-19，用户补充「同时也把clangd配置完成」。 |
 | P1.1 交付验收 | 已验收 | 2026-11-19，用户回复「p1.1验收完成，接下来进行p1.2」。 |
@@ -76,6 +93,8 @@
 | P1.4 交付与本轮范围 | 用户确认继续 | 2026-12-27，用户回复「继续，之后这几块内容不需要我验收，直接提交即可」。该例外仅适用于本轮至 P1.7。 |
 
 ## 已完成内容
+
+P2.1 登记以 UUID 唯一，最后一次成功打开排首位，便携根内使用相对路径。
 
 P1.1 和 P1.2 已验收。P1.2 已实现 SQLite 3.54.1 静态编入核心、连接与语句 RAII、事务提交与回滚、逐步版本迁移及 FTS5 tokenizer 注册入口。已完成源码自审、学习文档和测试证据关联。
 
@@ -90,6 +109,8 @@ P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提
 P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m markdownshelf --editor-probe` 运行独立内存样机。验证 IR、纯源码、图片、主题、消息时序、字符偏移和资源隔离。默认入口保持原有应用壳，样机不持久化正文。
 
 ## 已执行测试
+
+P2.1 Debug、Release 各通过 26 项 CTest、74 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P2.1_library_registry.md)
 
 MSVC v143 下，Debug 和 Release 的默认构建与本地缓存干净构建各通过 16 项 CTest、8 项 pytest 和暂存导入，关闭绑定的独立核心通过 16 项 CTest。严格编译、格式检查、错误归档拒绝、静态链接和 clangd 前台 LSP 验证均有记录。[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)
 
@@ -107,4 +128,4 @@ P1.7 Debug 和 Release 各通过 26 项 CTest、88 项 pytest，含 8 项真实 
 
 ## 当前待处理事项与下一步
 
-下一功能为 P2.1 库登记、打开、迁移路径与最近库选择。尚未提出或批准实施方案，本轮直接提交授权到 P1.7 为止。P1.3 的 [GitHub Actions #4](https://github.com/zhy-1008/MarkdownShelf/actions/runs/45642773949) 已通过。本轮仅本地验证和提交。
+下一功能为 P2.2 单库独占、同库激活与异库并行。本轮按用户指示直接提交至 P2.5。本轮仅本地验证和提交。
