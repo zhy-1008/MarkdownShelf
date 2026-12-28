@@ -11,10 +11,17 @@
 
 namespace markdownshelf {
 
+namespace detail {
+// 仅核心内部的事务入口可以借用会话状态。
+struct SessionAccess;
+} // namespace detail
+
 // 库服务向 C++ 和 Python 调用方提供的稳定错误类别。
 enum class LibraryErrorCode {
     // 路径、名称或租约参数不能用于当前操作。
     invalid_input,
+    // 提交的预期修订号与当前版本不一致。
+    revision_conflict,
     // 必需的库路径不存在。
     not_found,
     // 路径或数据库处于共享冲突，释放占用后可重试。
@@ -136,6 +143,8 @@ class LibrarySession {
   private:
     // 允许库服务构造持有有效租约和连接的会话。
     friend class Library;
+    // 在与关闭互斥的操作期间保持租约和目录身份。
+    friend struct detail::SessionAccess;
     // 连接与租约的内部所有权类型。
     struct State;
     // 保存开库信息并接管内部状态。

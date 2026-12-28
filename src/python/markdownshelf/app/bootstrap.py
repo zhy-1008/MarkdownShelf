@@ -72,6 +72,7 @@ def main() -> int:
             window.statusBar().showMessage({
                 "LibraryBusy": window.tr("文档库正被占用，请稍后再试。"),
                 "SchemaTooNew": window.tr("文档库版本过新，请使用兼容版本。"),
+                "UnsupportedFormat": window.tr("库格式不兼容，旧版库需要先进行保护升级。"),
                 "NotFound": window.tr("找不到文档库，请重新选择位置。"),
             }.get(getattr(error, "code", ""), window.tr("无法打开文档库，请检查文件和配置目录权限。")))
     if probe:

@@ -31,7 +31,7 @@ function(markdownshelf_fetch name archive url sha256)
             message(FATAL_ERROR "Missing locked dependency archive: ${url}")
         endif()
     endif()
-    FetchContent_Declare(${name} URL "${url}" URL_HASH "SHA256=${sha256}")
+    FetchContent_Declare(${name} URL "${url}" URL_HASH "SHA256=${sha256}" ${ARGN})
     FetchContent_MakeAvailable(${name})
 endfunction()
 
@@ -54,11 +54,31 @@ add_library(markdownshelf_sqlite OBJECT "${sqlite_source_dir}/sqlite3.c")
 target_compile_definitions(markdownshelf_sqlite PRIVATE SQLITE_ENABLE_FTS5)
 target_include_directories(markdownshelf_sqlite SYSTEM INTERFACE "${sqlite_source_dir}")
 
-# 嵌入初始迁移，使独立核心和暂存扩展使用同一份 SQL 源文件。
+# 只取上游 C 源与头文件，不引入其示例、测试及安装目标。
+markdownshelf_fetch(utf8proc utf8proc-2.10.0.tar.gz
+    https://codeload.github.com/JuliaStrings/utf8proc/tar.gz/refs/tags/v2.10.0
+    6f4f1b639daa6dca9f80bc5db1233e9cbaa31a67790887106160b33ef743f136 SOURCE_SUBDIR no-cmake)
+markdownshelf_fetch(md4c md4c-0.5.2.tar.gz
+    https://codeload.github.com/mity/md4c/tar.gz/refs/tags/release-0.5.2
+    55d0111d48fb11883aaee91465e642b8b640775a4d6993c2d0e7a8092758ef21 SOURCE_SUBDIR no-cmake)
+FetchContent_GetProperties(utf8proc SOURCE_DIR utf8_dir)
+FetchContent_GetProperties(md4c SOURCE_DIR md_dir)
+add_library(markdownshelf_text OBJECT "${utf8_dir}/utf8proc.c" "${md_dir}/src/md4c.c")
+target_compile_definitions(markdownshelf_text PUBLIC UTF8PROC_STATIC)
+target_include_directories(markdownshelf_text SYSTEM INTERFACE "${utf8_dir}" "${md_dir}/src")
+install(FILES "${utf8_dir}/LICENSE.md" DESTINATION licenses RENAME utf8proc.md)
+install(FILES "${md_dir}/LICENSE.md" DESTINATION licenses RENAME md4c.md)
+
+# 嵌入版本化迁移，使独立核心和暂存扩展使用同一份 SQL 源文件。
 set(initial_sql_path "${CMAKE_CURRENT_SOURCE_DIR}/src/core/migrations/0001_initial.sql")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${initial_sql_path}")
 file(READ "${initial_sql_path}" markdownshelf_initial_sql)
+set(content_sql_path "${CMAKE_CURRENT_SOURCE_DIR}/src/core/migrations/0002_content.sql")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${content_sql_path}")
+file(READ "${content_sql_path}" markdownshelf_content_sql)
 configure_file(src/core/migrations/initial_sql.h.in generated/initial_sql.h @ONLY)
+set_property(SOURCE src/core/domain/library.cpp APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/initial_sql.h")
 
 add_library(markdownshelf_core STATIC
     src/core/abi_probe.cpp
@@ -66,12 +86,14 @@ add_library(markdownshelf_core STATIC
     src/core/db/fts5.cpp
     src/core/domain/library.cpp
     src/core/domain/library_manifest.cpp
+    src/core/domain/content.cpp
+    src/core/domain/documents.cpp
     src/core/platform/library_files_win.cpp
     src/core/platform/session_lock_win.cpp
     src/core/migrations/migrations.cpp)
 target_include_directories(markdownshelf_core PUBLIC src/core/include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_features(markdownshelf_core PUBLIC cxx_std_17)
-target_link_libraries(markdownshelf_core PRIVATE markdownshelf_sqlite Ole32)
+target_link_libraries(markdownshelf_core PRIVATE markdownshelf_sqlite markdownshelf_text Ole32 Bcrypt)
 markdownshelf_compile_options(markdownshelf_core)
 
 if(MARKDOWNSHELF_BUILD_BINDINGS)
@@ -82,7 +104,8 @@ if(MARKDOWNSHELF_BUILD_BINDINGS)
         https://codeload.github.com/pybind/pybind11/tar.gz/refs/tags/v3.0.1
         741633da746b7c738bb71f1854f957b9da660bcd2dce68d71949037f0969d0ca)
 
-    pybind11_add_module(_markdownshelf_core NO_EXTRAS src/bindings/module.cpp src/bindings/library.cpp)
+    pybind11_add_module(_markdownshelf_core NO_EXTRAS
+        src/bindings/module.cpp src/bindings/library.cpp src/bindings/documents.cpp)
     target_link_libraries(_markdownshelf_core PRIVATE markdownshelf_core)
     markdownshelf_compile_options(_markdownshelf_core)
     install(TARGETS _markdownshelf_core LIBRARY DESTINATION . RUNTIME DESTINATION .)
@@ -99,6 +122,7 @@ if(BUILD_TESTING)
     add_executable(markdownshelf_core_tests
         tests/cpp/test_abi_probe.cpp
         tests/cpp/test_sqlite.cpp
+        tests/cpp/test_documents.cpp
         tests/cpp/test_library.cpp)
     target_include_directories(markdownshelf_core_tests SYSTEM PRIVATE "${sqlite_source_dir}")
     target_link_libraries(markdownshelf_core_tests PRIVATE markdownshelf_core GTest::gtest_main)

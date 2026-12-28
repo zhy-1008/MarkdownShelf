@@ -1,0 +1,138 @@
+#pragma once
+
+#include "markdownshelf/library.h"
+#include <vector>
+
+namespace markdownshelf {
+
+// 按值传递的书架排序，服务只接受四个字段及两种方向。
+struct SortSpec {
+    // 排序字段，默认最近修改。
+    std::string field = "modified_at";
+    // 仅接受 asc 或 desc。
+    std::string direction = "desc";
+};
+
+// 分页锚点随上页返回，绑定库、查询和结果版本。
+struct PageCursor {
+    // 规范化后的查询标识。
+    std::string query;
+    // 生成该页的库内容版本。
+    std::int64_t content_epoch;
+    // 最后一行的内部整数位置，仅供下一次查询使用。
+    std::int64_t id;
+};
+
+// 调用期间只读的分页条件，字符串及筛选集合均为自有副本。
+struct ListQuery {
+    // 全部、实际分类子树或未分类。
+    std::string scope = "all";
+    // 仅实际分类范围要求提供。
+    std::optional<std::string> category_uuid = std::nullopt;
+    // 所有标签必须同时出现，重复 UUID 合并。
+    std::vector<std::string> tag_uuids = std::vector<std::string>{};
+    // 已解析的排序选项。
+    SortSpec sort = SortSpec{};
+    // 每页行数，允许 1 到 200。
+    int page_size = 50;
+    // 首页省略，翻页须使用同一查询。
+    std::optional<PageCursor> cursor = std::nullopt;
+};
+
+// 可脱离会话使用的分类或标签引用。
+struct NamedItem {
+    // 稳定实体标识。
+    std::string uuid;
+    // 保留显示大小写的名称。
+    std::string name;
+};
+
+// 卡片和列表共用的自有快照，不携带完整正文。
+struct DocumentSummary {
+    // 文档 UUID。
+    std::string uuid;
+    // 独立于正文标题的元数据。
+    std::string title;
+    // 直接分类，未分类为空。
+    std::optional<NamedItem> category;
+    // 按名称键排列的标签。
+    std::vector<NamedItem> tags;
+    // 正文前 160 个纯文本码点以内的摘录。
+    std::string summary;
+    // 创建时刻，UTC 毫秒。
+    std::int64_t created_at;
+    // 最近提交时刻，UTC 毫秒。
+    std::int64_t modified_at;
+    // 最后阅读的 UTC 毫秒，未读为空。
+    std::optional<std::int64_t> last_read_at;
+    // 当前收藏状态。
+    bool favorite;
+};
+
+// 读取或创建返回的文档完整快照，正文不借用语句缓冲。
+struct DocumentDetail : DocumentSummary {
+    // 已规范为 LF 的 UTF-8 Markdown。
+    std::string body_md;
+    // 正文 UTF-8 字节的 SHA-256 小写十六进制。
+    std::string body_sha256;
+    // 当前乐观写入版本，从 1 起。
+    std::int64_t revision;
+};
+
+// 同一读事务产生的列表与下一页位置。
+struct DocumentPage {
+    // 按最终排序顺序返回的当前页。
+    std::vector<DocumentSummary> items;
+    // 仅在存在下一行时提供。
+    std::optional<PageCursor> cursor;
+    // 调用方拒收迟到结果的依据。
+    std::int64_t content_epoch;
+};
+
+// 由编辑会话提供的保存关联值，无跨调用借用。
+struct EditToken {
+    // 编辑会话的规范 UUID。
+    std::string edit_session_id;
+    // 请求确认的非负编辑序号。
+    std::int64_t edit_seq;
+};
+
+// 正文事务提交后的确认快照。
+struct SaveResult {
+    // 已提交文档的 UUID。
+    std::string uuid;
+    // 提交后的文档修订号。
+    std::int64_t revision;
+    // 仅确认此次提交的编辑会话和序号。
+    EditToken edit_token;
+    // 提交时间，UTC 毫秒。
+    std::int64_t saved_at;
+    // 本次是否创建历史快照。
+    bool version_created;
+    // 提交后的库内容版本。
+    std::int64_t content_epoch;
+};
+
+// 同步文档服务借用一个会话，调用方须保持会话对象存活，关闭后拒绝操作。
+class Document {
+  public:
+    // 绑定到指定库，不取得连接所有权。
+    explicit Document(LibrarySession &session) : session_(session) {}
+    // 创建同名可共存的空文档，指定的分类和标签必须全部存在。
+    DocumentDetail create(std::string title, std::optional<std::string> category_uuid = {},
+                          std::vector<std::string> tag_uuids = {});
+    // 按 UUID 返回活跃文档，失效或已回收时抛出 NotFound。
+    DocumentDetail get(std::string uuid);
+    // 按预期版本保存，冲突抛出 RevisionConflict。可选 title 仅更新元数据。
+    SaveResult save(std::string uuid, std::int64_t expected_revision, std::string markdown,
+                    std::string reason, EditToken edit_token,
+                    std::optional<std::string> title = {});
+    // 采用字段值与整数 ID 进行稳定翻页，过期或跨查询游标无效。
+    DocumentPage list(ListQuery query = {});
+
+  private:
+    // 借用所属会话，禁止绕过会话守护直接访问库文件。
+    LibrarySession &session_;
+};
+
+} // namespace markdownshelf

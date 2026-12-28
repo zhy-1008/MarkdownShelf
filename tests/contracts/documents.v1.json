@@ -1,0 +1,7 @@
+{
+  "contract_version": 1,
+  "markdown": "# 原始 H1\r\n**中文** [跳转](https://example.org)\r`code` 📚",
+  "summary": "原始 H1 中文 跳转 code 📚",
+  "revision": 2,
+  "error": {"code": "RevisionConflict", "message_key": "document.revision_conflict", "retryable": false}
+}

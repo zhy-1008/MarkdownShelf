@@ -16,7 +16,7 @@ import _markdownshelf_core as core
 
 
 CONTRACT = json.loads(
-    (Path(__file__).parents[1] / "contracts" / "library.v1.json").read_text(encoding="utf-8")
+    (Path(__file__).parents[1] / "contracts" / "library.v2.json").read_text(encoding="utf-8")
 )
 
 
@@ -151,7 +151,7 @@ def test_open_refuses_future_schema_before_enable_wal(tmp_path):
     lease = core.LibraryLease.acquire(root)
     db = root / "library.db"
     with closing(sqlite3.connect(db)) as writer:
-        writer.execute("PRAGMA user_version=2")
+        writer.execute("PRAGMA user_version=3")
     before = db.read_bytes()
     for operation in (core.Library.inspect, core.LibraryLease.acquire):
         with pytest.raises(core.LibraryError) as failure:
@@ -165,7 +165,7 @@ def test_open_refuses_future_schema_before_enable_wal(tmp_path):
     assert not (root / "library.db-wal").exists()
     assert not (root / "library.db-shm").exists()
     with closing(sqlite3.connect(db)) as writer:
-        writer.execute("PRAGMA user_version=1")
+        writer.execute("PRAGMA user_version=2")
     assert core.LibraryLease.acquire(root).valid
 
 

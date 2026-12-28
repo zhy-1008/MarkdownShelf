@@ -6,5 +6,7 @@ namespace markdownshelf::db {
 
 // 保存由 CMake 从版本 1 SQL 原样嵌入的脚本。
 inline constexpr std::string_view initial_sql = R"shelf_sql(@markdownshelf_initial_sql@)shelf_sql";
+// 保存文档及其外键目标、投影追补和排序设置的第二版迁移。
+inline constexpr std::string_view content_sql = R"shelf_sql(@markdownshelf_content_sql@)shelf_sql";
 
 } // namespace markdownshelf::db

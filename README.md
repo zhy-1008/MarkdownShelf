@@ -74,6 +74,10 @@ node --test src/editor/tests/protocol.test.js
 
 [资源版本与许可](src/editor/THIRD_PARTY.md) · [编辑器桥接讲解](docs/development/P1.7_editor_probe.md) · [阶段一测试汇总](docs/testing/stage1.md)
 
+## 文档核心
+
+新库使用 schema 2。阶段一的 schema 1 库在保护升级功能交付前会拒绝打开，请保留原目录。不要手工改版本号。通过 `core.Document(session)` 访问正文，见[文档读写和分页](docs/development/P2.3_documents.md)。
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。
@@ -88,7 +92,7 @@ Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。�
 
 ## 使用依赖缓存
 
-联网时，使用 CPython 3.12 x64 执行 `python -m pip download --require-hashes --only-binary=:all: -r requirements-dev.lock --dest build/deps/wheels` 准备 wheel。按构建配置中的 URL 和 SHA-256 准备 `sqlite-amalgamation-3540100.zip`、`pybind11-3.0.1.tar.gz` 和 `googletest-1.16.0.tar.gz`，存入 `build/deps/archives`。SQLite 以 C 源码编入 C++ 静态核心，启用 FTS5。[CMakeLists.txt](CMakeLists.txt)
+联网时，使用 CPython 3.12 x64 执行 `python -m pip download --require-hashes --only-binary=:all: -r requirements-dev.lock --dest build/deps/wheels` 准备 wheel。按构建配置中的 URL 和 SHA-256 准备 `sqlite-amalgamation-3540100.zip`、`utf8proc-2.10.0.tar.gz`、`md4c-0.5.2.tar.gz`、`pybind11-3.0.1.tar.gz` 和 `googletest-1.16.0.tar.gz`，存入 `build/deps/archives`。SQLite 以 C 源码编入 C++ 静态核心，启用 FTS5。utf8proc 和 MD4C 静态编入核心，许可随安装放在 licenses 目录。[CMakeLists.txt](CMakeLists.txt)
 
 无网时，用 `python -m pip install --no-index --find-links build/deps/wheels --require-hashes --only-binary=:all: -r requirements-dev.lock` 安装 Python 依赖。首次配置时加 `"-DMARKDOWNSHELF_DEPS_DIR=$((Resolve-Path build/deps/archives).Path)"`，CMake 会从本地归档提取并核对哈希。复验时可用 `-B` 选择新的构建目录，再用 `cmake --build <目录>` 和 `ctest --test-dir <目录>` 指向该目录。使用新的暂存前缀，并同步更新 `PYTHONPATH` 和导入断言。
 

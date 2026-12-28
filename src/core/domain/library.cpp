@@ -3,6 +3,7 @@
 #include "../db/sqlite_internal.h"
 #include "../platform/library_files_win.h"
 #include "../platform/session_lock_win.h"
+#include "content.h"
 #include "initial_sql.h"
 #include "library_internal.h"
 #include "library_manifest.h"
@@ -19,8 +20,8 @@ namespace {
 using Code = LibraryErrorCode;
 namespace fs = std::filesystem;
 
-// 保存第一版 schema 的版本号。
-constexpr int current_schema = 1;
+// 含文档关系表的最新 schema，旧库须先经过受保护升级。
+constexpr int current_schema = 2;
 // 保存写入 SQLite 文件头的应用标识 MSHL。
 constexpr std::int64_t application_id = 0x4D53484C;
 
@@ -76,6 +77,9 @@ int check_header(db::Connection &connection) {
     }
     if (version > current_schema) {
         throw LibraryError(Code::schema_too_new, "library.schema_too_new");
+    }
+    if (version == 1) {
+        throw LibraryError(Code::unsupported_format, "library.upgrade_required");
     }
     if (version < current_schema) {
         throw LibraryError(Code::integrity_failed, "library.schema_not_initialized");
@@ -137,6 +141,17 @@ LibraryInfo check_library(const platform::Directory &root, bool quick_check) {
     connection.execute("PRAGMA trusted_schema=OFF");
     db::Transaction snapshot(connection, db::TransactionMode::deferred);
     auto info = read_metadata(connection, root, manifest, check_header(connection));
+    // 在登记前确认业务表和必要字段已建好，防止仅提高版本号的残缺库通过检查。
+    auto tables =
+        connection.prepare("SELECT count(*) FROM main.sqlite_schema WHERE type='table' AND name IN "
+                           "('categories','documents','tags','document_tags','library_settings',"
+                           "'search_rebuild','search_rebuild_changes')");
+    if (!tables.step() || tables.column_int64(0) != 7) {
+        invalid_metadata();
+    }
+    connection.prepare("SELECT d.revision,d.body_md,d.summary,c.name_key,t.name_key,r.tag_id,"
+                       "s.settings FROM documents d,categories c,tags t,document_tags r,"
+                       "library_settings s LIMIT 0");
     if (quick_check) {
         auto check = connection.prepare("PRAGMA main.quick_check(1)");
         if (!check.step() || check.column_text(0) != "ok") {
@@ -151,7 +166,7 @@ LibraryInfo check_library(const platform::Directory &root, bool quick_check) {
 void initialize_database(const platform::Directory &stage, std::string_view name,
                          const detail::LibraryManifest &manifest, std::int64_t created) {
     db::Connection connection(stage.path / L"library.db", db::OpenMode::read_write);
-    db::migrate_schema(connection, {{current_schema, db::initial_sql}});
+    db::migrate_schema(connection, {{1, db::initial_sql}, {current_schema, db::content_sql}});
     db::Transaction transaction(connection);
     // 应用标识和身份行一并提交，SQL 只拼接编译期固定的整数。
     connection.execute("PRAGMA main.application_id = " + std::to_string(application_id));
@@ -174,6 +189,8 @@ std::string_view library_error_code_name(LibraryErrorCode code) noexcept {
     switch (code) {
     case Code::invalid_input:
         return "InvalidInput";
+    case Code::revision_conflict:
+        return "RevisionConflict";
     case Code::not_found:
         return "NotFound";
     case Code::library_busy:
@@ -354,6 +371,30 @@ std::unique_ptr<LibrarySession> Library::open(const fs::path &root, LibraryLease
 }
 
 namespace detail {
+
+// 与关闭共用会话锁，按调用线程创建连接，避免线程池复用其他线程的语句或事务。
+void SessionAccess::run(LibrarySession &session, bool write,
+                        const std::function<void(db::Connection &)> &operation) try {
+    const std::lock_guard guard(session.mutex_);
+    if (!session.state_) {
+        throw LibraryError(Code::invalid_input, "library.closed");
+    }
+    const auto &root = session.state_->lease->root;
+    db::Connection connection(root.path / L"library.db",
+                              write ? db::OpenMode::read_write : db::OpenMode::read_only);
+    connection.execute("PRAGMA trusted_schema=OFF");
+    if (write) {
+        connection.execute("PRAGMA synchronous=FULL");
+    }
+    db::Transaction tx(connection,
+                       write ? db::TransactionMode::immediate : db::TransactionMode::deferred);
+    operation(connection);
+    tx.commit();
+} catch (const db::SqliteError &error) {
+    report_sqlite_error(error);
+} catch (const std::logic_error &) {
+    invalid_metadata();
+}
 
 // 在父目录同卷建立完整库，处理旧空目录的暂移、原子发布和异常回滚。
 LibraryInfo create_library(const fs::path &parent, std::string_view name,

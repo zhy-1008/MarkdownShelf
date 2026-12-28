@@ -79,6 +79,8 @@ class MainWindow(QMainWindow):
             reason = {
                 "InvalidInput": self.tr("输入无效"),
                 "LibraryBusy": self.tr("文档库正被占用"),
+                "RevisionConflict": self.tr("文档已被修改，请核对最新版本"),
+                "NotFound": self.tr("目标已不存在"),
                 "IoError": self.tr("无法读写文件"),
                 "UnsupportedFormat": self.tr("文档库格式不受支持"),
                 "SchemaTooNew": self.tr("文档库版本过新"),

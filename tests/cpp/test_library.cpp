@@ -110,14 +110,14 @@ TEST_F(LibraryTest, CreatesAndReopensConsistentFolder) {
     EXPECT_EQ(expected_root.u8string(), created.root.u8string());
     EXPECT_EQ(u8"工程 资料📚", created.display_name);
     EXPECT_EQ(1, created.format_version);
-    EXPECT_EQ(1, created.schema_version);
+    EXPECT_EQ(2, created.schema_version);
     EXPECT_TRUE(fs::is_empty(created.root / "assets"));
     EXPECT_TRUE(fs::is_regular_file(created.root / "library.json"));
     EXPECT_EQ(created.created_utc, Library::inspect(created.root).info.created_utc);
     {
         db::Connection reader(created.root / "library.db", db::OpenMode::read_only);
         EXPECT_EQ(0x4D53484C, scalar_integer(reader, "PRAGMA application_id"));
-        EXPECT_EQ(1, scalar_integer(reader, "PRAGMA user_version"));
+        EXPECT_EQ(2, scalar_integer(reader, "PRAGMA user_version"));
         EXPECT_EQ(created.created_at,
                   scalar_integer(reader, "SELECT created_at FROM library_meta"));
         EXPECT_EQ(1, scalar_integer(reader, "SELECT count(*) FROM library_meta"));

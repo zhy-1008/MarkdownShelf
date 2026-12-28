@@ -1,0 +1,74 @@
+#include "markdownshelf/documents.h"
+#include "library.h"
+#include <pybind11/stl.h>
+
+namespace py = pybind11;
+
+// 值参数在释放 GIL 前复制，服务保持所属会话对象存活，显式关闭仍立即生效。
+void bind_documents(py::module_ &module) {
+    using namespace markdownshelf;
+    py::class_<SortSpec>(module, "SortSpec")
+        .def(py::init<std::string, std::string>(), py::arg("field") = "modified_at",
+             py::arg("direction") = "desc")
+        .def_readonly("field", &SortSpec::field)
+        .def_readonly("direction", &SortSpec::direction);
+    py::class_<PageCursor>(module, "PageCursor")
+        .def_readonly("query", &PageCursor::query)
+        .def_readonly("content_epoch", &PageCursor::content_epoch)
+        .def_readonly("id", &PageCursor::id);
+    py::class_<ListQuery>(module, "ListQuery")
+        .def(py::init<std::string, std::optional<std::string>, std::vector<std::string>, SortSpec,
+                      int, std::optional<PageCursor>>(),
+             py::arg("scope") = "all", py::arg("category_uuid") = std::nullopt,
+             py::arg("tag_uuids") = std::vector<std::string>{}, py::arg("sort") = SortSpec{},
+             py::arg("page_size") = 50, py::arg("cursor") = std::nullopt)
+        .def_readonly("scope", &ListQuery::scope)
+        .def_readonly("category_uuid", &ListQuery::category_uuid)
+        .def_readonly("tag_uuids", &ListQuery::tag_uuids)
+        .def_readonly("sort", &ListQuery::sort)
+        .def_readonly("page_size", &ListQuery::page_size)
+        .def_readonly("cursor", &ListQuery::cursor);
+    py::class_<NamedItem>(module, "NamedItem")
+        .def_readonly("uuid", &NamedItem::uuid)
+        .def_readonly("name", &NamedItem::name);
+    py::class_<DocumentSummary>(module, "DocumentSummary")
+        .def_readonly("uuid", &DocumentSummary::uuid)
+        .def_readonly("title", &DocumentSummary::title)
+        .def_readonly("category", &DocumentSummary::category)
+        .def_readonly("tags", &DocumentSummary::tags)
+        .def_readonly("summary", &DocumentSummary::summary)
+        .def_readonly("created_at", &DocumentSummary::created_at)
+        .def_readonly("modified_at", &DocumentSummary::modified_at)
+        .def_readonly("last_read_at", &DocumentSummary::last_read_at)
+        .def_readonly("favorite", &DocumentSummary::favorite);
+    py::class_<DocumentDetail, DocumentSummary>(module, "DocumentDetail")
+        .def_readonly("body_md", &DocumentDetail::body_md)
+        .def_readonly("body_sha256", &DocumentDetail::body_sha256)
+        .def_readonly("revision", &DocumentDetail::revision);
+    py::class_<DocumentPage>(module, "DocumentPage")
+        .def_readonly("items", &DocumentPage::items)
+        .def_readonly("cursor", &DocumentPage::cursor)
+        .def_readonly("content_epoch", &DocumentPage::content_epoch);
+    py::class_<EditToken>(module, "EditToken")
+        .def(py::init<std::string, std::int64_t>(), py::arg("edit_session_id"), py::arg("edit_seq"))
+        .def_readonly("edit_session_id", &EditToken::edit_session_id)
+        .def_readonly("edit_seq", &EditToken::edit_seq);
+    py::class_<SaveResult>(module, "SaveResult")
+        .def_readonly("uuid", &SaveResult::uuid)
+        .def_readonly("revision", &SaveResult::revision)
+        .def_readonly("edit_token", &SaveResult::edit_token)
+        .def_readonly("saved_at", &SaveResult::saved_at)
+        .def_readonly("version_created", &SaveResult::version_created)
+        .def_readonly("content_epoch", &SaveResult::content_epoch);
+    using Release = py::call_guard<py::gil_scoped_release>;
+    py::class_<Document>(module, "Document")
+        .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
+        .def("create", &Document::create, py::arg("title").noconvert(),
+             py::arg("category_uuid") = py::none(),
+             py::arg("tag_uuids") = std::vector<std::string>{}, Release())
+        .def("get", &Document::get, py::arg("uuid"), Release())
+        .def("save", &Document::save, py::arg("uuid"), py::arg("expected_revision"),
+             py::arg("markdown").noconvert(), py::arg("reason"), py::arg("edit_token"),
+             py::arg("title") = py::none(), Release())
+        .def("list", &Document::list, py::arg("query") = ListQuery{}, Release());
+}
