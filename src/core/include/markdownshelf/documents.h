@@ -25,7 +25,7 @@ struct PageCursor {
 
 // 调用期间只读的分页条件，字符串及筛选集合均为自有副本。
 struct ListQuery {
-    // 全部、实际分类子树或未分类。
+    // 全部、实际分类子树、未分类或收藏。
     std::string scope = "all";
     // 仅实际分类范围要求提供。
     std::optional<std::string> category_uuid = std::nullopt;
@@ -37,6 +37,8 @@ struct ListQuery {
     int page_size = 50;
     // 首页省略，翻页须使用同一查询。
     std::optional<PageCursor> cursor = std::nullopt;
+    // 在所选范围和标签条件上叠加仅收藏筛选，收藏范围本身已包含此条件。
+    bool favorite_only = false;
 };
 
 // 可脱离会话使用的分类或标签引用。
@@ -131,6 +133,30 @@ struct TagMutationResult {
     std::int64_t content_epoch;
 };
 
+// 普通批量动作预检失败的诊断快照，独立于原异常和库会话。
+struct BatchFailure {
+    // 与库异常一致的稳定错误码名称。
+    std::string code;
+    // 用于本地化失败原因的消息键。
+    std::string message_key;
+    // 是否可直接重试原请求。
+    bool retryable;
+    // 关联本次失败诊断的操作 ID。
+    std::string operation_id;
+};
+
+// 批量操作的自有结果，文档 UUID 去重后以字典序分别列出。
+struct BatchResult {
+    // 实际写入成功的文档，输入无效时为空。
+    std::vector<std::string> changed_uuids;
+    // 已是目标状态的文档，预检失败时包含整批选择。
+    std::vector<std::string> unchanged_uuids;
+    // 预检拒绝时给出原因，成功时为空。
+    std::optional<BatchFailure> error;
+    // 预检时或成功提交后的库内容版本。
+    std::int64_t content_epoch;
+};
+
 // 同步文档服务借用一个会话，调用方须保持会话对象存活，关闭后拒绝操作。
 class Document {
   public:
@@ -152,6 +178,10 @@ class Document {
                                   std::vector<std::string> add_tag_uuids = {},
                                   std::vector<std::string> remove_tag_uuids = {},
                                   std::optional<std::int64_t> expected_epoch = {});
+    // 以 favorite 和布尔目标值批量设置收藏，可校验选择版本。非法输入返回未改清单，写失败抛错。
+    BatchResult mutate_batch(std::vector<std::string> uuids, std::string action,
+                             std::optional<bool> value = {},
+                             std::optional<std::int64_t> expected_epoch = {});
 
   private:
     // 借用所属会话，禁止绕过会话守护直接访问库文件。

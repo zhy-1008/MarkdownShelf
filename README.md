@@ -86,6 +86,8 @@ node --test src/editor/tests/protocol.test.js
 
 合并前可用 `Taxonomy.preview_merge_tags(source_uuid, target_uuid)` 检查影响，`merge_tags` 可带上预览版本。[标签合并](docs/development/P2.7_tag_merge.md)
 
+用 `Document.mutate_batch(uuids, "favorite", True)` 收藏，传 `False` 取消。`ListQuery(scope="favorites")` 查询收藏，`favorite_only=True` 可与分类及标签组合。[收藏](docs/development/P2.8_favorites.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

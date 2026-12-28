@@ -137,24 +137,24 @@ void check_epoch(db::Connection &db, std::optional<std::int64_t> expected) {
 }
 
 // 先解析整批，再由调用方写入，确保回收站和未知 UUID 不会被静默跳过。
-std::vector<std::int64_t> active_document_ids(db::Connection &db,
-                                              const std::set<std::string> &uuids) {
+std::vector<ActiveDocument> active_documents(db::Connection &db,
+                                             const std::set<std::string> &uuids) {
     if (uuids.empty()) {
         throw LibraryError(Code::invalid_input, "document.empty_selection");
     }
-    auto row = db.prepare("SELECT id FROM documents WHERE uuid=? AND deleted_at IS NULL");
-    std::vector<std::int64_t> ids;
-    ids.reserve(uuids.size());
+    auto row = db.prepare("SELECT id,favorite FROM documents WHERE uuid=? AND deleted_at IS NULL");
+    std::vector<ActiveDocument> documents;
+    documents.reserve(uuids.size());
     for (const auto &uuid : uuids) {
         check_uuid(uuid);
         row.bind_text(1, uuid);
         if (!row.step()) {
             throw LibraryError(Code::not_found, "document.not_found");
         }
-        ids.push_back(row.column_int64(0).value());
+        documents.push_back({row.column_int64(0).value(), uuid, row.column_int64(1).value() != 0});
         row.reset();
     }
-    return ids;
+    return documents;
 }
 
 // 先验证标识再查表，避免失效筛选被当成全部范围。

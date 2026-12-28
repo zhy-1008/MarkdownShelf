@@ -47,6 +47,62 @@ TEST_F(ContentTest, PagesAndRollsBackInvalidRelations) {
     EXPECT_THROW(documents.list(query), LibraryError);
 }
 
+// 显式状态可重复提交，只有实际变化会更新列表版本，正文状态保持不变。
+TEST_F(ContentTest, SetsAndClearsFavoritesWithoutEditing) {
+    Document docs(*session_);
+    auto a = docs.create("甲");
+    auto b = docs.create("乙");
+    ListQuery query{};
+    query.scope = "favorites";
+    auto empty = docs.list(query);
+    EXPECT_TRUE(empty.items.empty());
+    EXPECT_FALSE(a.favorite);
+    auto first = docs.mutate_batch({a.uuid, a.uuid}, "favorite", true, empty.content_epoch);
+    EXPECT_FALSE(first.error);
+    EXPECT_EQ(1u, first.changed_uuids.size());
+    EXPECT_EQ(empty.content_epoch + 1, first.content_epoch);
+    auto both = docs.mutate_batch({a.uuid, b.uuid}, "favorite", true);
+    EXPECT_EQ(std::vector<std::string>{b.uuid}, both.changed_uuids);
+    EXPECT_EQ(std::vector<std::string>{a.uuid}, both.unchanged_uuids);
+    EXPECT_EQ(2u, docs.list(query).items.size());
+    auto repeat = docs.mutate_batch({a.uuid, b.uuid}, "favorite", true);
+    EXPECT_EQ(both.content_epoch, repeat.content_epoch);
+    EXPECT_TRUE(repeat.changed_uuids.empty());
+    EXPECT_EQ(2u, repeat.unchanged_uuids.size());
+    auto saved = docs.get(a.uuid);
+    EXPECT_TRUE(saved.favorite);
+    EXPECT_EQ(a.revision, saved.revision);
+    EXPECT_EQ(a.modified_at, saved.modified_at);
+    EXPECT_EQ(a.last_read_at, saved.last_read_at);
+    auto cleared = docs.mutate_batch({a.uuid, b.uuid}, "favorite", false);
+    EXPECT_EQ(2u, cleared.changed_uuids.size());
+    EXPECT_TRUE(docs.list(query).items.empty());
+    EXPECT_FALSE(docs.get(a.uuid).favorite);
+}
+
+// 预检失败应返回整批未更改清单，数据库拒绝第二次更新则须撤销第一次。
+TEST_F(ContentTest, RejectsInvalidFavoriteBatchAndRollsBackWrites) {
+    Document docs(*session_);
+    auto a = docs.create("甲").uuid;
+    auto b = docs.create("乙").uuid;
+    auto before = docs.list().content_epoch;
+    auto invalid = docs.mutate_batch({a, b, platform::new_uuid()}, "favorite", true);
+    ASSERT_TRUE(invalid.error);
+    EXPECT_EQ("NotFound", invalid.error->code);
+    EXPECT_EQ(3u, invalid.unchanged_uuids.size());
+    EXPECT_TRUE(invalid.changed_uuids.empty());
+    EXPECT_EQ(before, invalid.content_epoch);
+    inject("CREATE TRIGGER fail BEFORE UPDATE OF favorite ON documents "
+           "WHEN EXISTS(SELECT 1 FROM documents WHERE favorite=1) "
+           "BEGIN SELECT raise(ABORT,'fail'); END");
+    EXPECT_THROW(docs.mutate_batch({a, b}, "favorite", true), LibraryError);
+    EXPECT_FALSE(docs.get(a).favorite);
+    EXPECT_FALSE(docs.get(b).favorite);
+    EXPECT_EQ(before, docs.list().content_epoch);
+    inject("DROP TRIGGER fail");
+    EXPECT_EQ(2u, docs.mutate_batch({a, b}, "favorite", true).changed_uuids.size());
+}
+
 } // namespace markdownshelf::tests
 
 #if defined(_MSC_VER) && !defined(__clang__)

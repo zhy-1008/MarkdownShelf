@@ -49,7 +49,7 @@ TagMutationResult Document::change_tags(std::vector<std::string> document_uuids,
         // 预检、关系变化、最终投影和结果版本共用一笔写事务。
         [&](db::Connection &db) {
             detail::check_epoch(db, expected_epoch);
-            const auto ids = detail::active_document_ids(db, documents);
+            const auto selection = detail::active_documents(db, documents);
             const auto additions = tag_ids(db, add);
             const auto removals = tag_ids(db, remove);
             auto insert = db.prepare("INSERT INTO document_tags(document_id,tag_id) VALUES(?,?) "
@@ -58,11 +58,11 @@ TagMutationResult Document::change_tags(std::vector<std::string> document_uuids,
                                     "RETURNING tag_id");
             TagMutationResult result{};
             std::vector<Id> affected;
-            for (auto id : ids) {
-                const auto added = apply_links(insert, id, additions);
-                const auto removed = apply_links(erase, id, removals);
+            for (const auto &doc : selection) {
+                const auto added = apply_links(insert, doc.id, additions);
+                const auto removed = apply_links(erase, doc.id, removals);
                 if (added || removed) {
-                    affected.push_back(id);
+                    affected.push_back(doc.id);
                     ++result.active_documents;
                     result.added_links += added;
                     result.removed_links += removed;

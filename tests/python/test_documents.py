@@ -4,11 +4,15 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 import _markdownshelf_core as core
+
+
+# 收藏列表和批量错误的版本化契约。
+FAVORITES = json.loads((Path(__file__).parents[1] / "contracts/favorites.v1.json").read_bytes())
 
 
 # 真实扩展与只在测试中使用的独立数据观察连接。
@@ -144,3 +148,127 @@ def test_legacy_schema_unchanged(tmp_path):
     with pytest.raises(core.LibraryError) as failure:
         core.Library.inspect(info.root)
     assert failure.value.code == "IntegrityFailed"
+
+
+# 同一收藏状态经重开后仍存在，组合分类、标签和收藏条件，验证游标与偏好隔离。
+def test_favorites_reopen_filters_and_pages(tmp_path):
+    root = core.Library.create(tmp_path, "收藏").root
+    session = core.Library.open(root, core.LibraryLease.acquire(root))
+    try:
+        docs, tags = core.Document(session), core.Taxonomy(session)
+        settings = core.LibrarySettings(session)
+        parent = tags.create_category("技术").uuid
+        child = tags.create_category("存储", parent).uuid
+        a, b = [tags.create_tag(n).uuid for n in ("A", "B")]
+        settings.set_default_sort(core.SortSpec("title", "asc"))
+        settings.set_category_sort(parent, core.SortSpec("created_at", "desc"))
+        one = docs.create("重复", child, [a, b])
+        two = docs.create("重复", parent, [a])
+        three = docs.create("A", tag_uuids=[a, b])
+        docs.create("未收藏", child, [a, b])
+        assert not docs.list(core.ListQuery(scope=FAVORITES["scope"])).items
+        result = docs.mutate_batch(uuids=[one.uuid, two.uuid, three.uuid, one.uuid],
+                                   action=FAVORITES["action"], value=True)
+        assert result.changed_uuids == sorted([one.uuid, two.uuid, three.uuid])
+        assert result.error is None and not result.unchanged_uuids
+    finally:
+        session.close()
+    session = core.Library.open(root, core.LibraryLease.acquire(root))
+    try:
+        docs, settings = core.Document(session), core.LibrarySettings(session)
+        sort = settings.get_shelf_sort()
+        assert (sort.field, sort.direction) == ("title", "asc")
+        page = docs.list(core.ListQuery("favorites", sort=sort, page_size=2))
+        assert [d.uuid for d in page.items] == [three.uuid, one.uuid]
+        assert all(d.favorite for d in page.items)
+        assert page.content_epoch == result.content_epoch and page.cursor is not None
+        tail = docs.list(core.ListQuery("favorites", sort=sort, cursor=page.cursor))
+        assert [d.uuid for d in tail.items] == [two.uuid] and tail.cursor is None
+        filtered = docs.list(core.ListQuery("category", parent, [b, a, b], favorite_only=True))
+        assert [d.uuid for d in filtered.items] == [one.uuid]
+        loose = docs.list(core.ListQuery("uncategorized", favorite_only=True))
+        assert [d.uuid for d in loose.items] == [three.uuid]
+        assert settings.get_shelf_sort(parent).field == "created_at"
+        assert docs.get(one.uuid).favorite
+        assert len(docs.list().items) == 4
+        cursor = docs.list(core.ListQuery("category", parent, page_size=1)).cursor
+        assert cursor is not None
+        with pytest.raises(core.LibraryError):
+            docs.list(core.ListQuery("category", parent, cursor=cursor, favorite_only=True))
+        with pytest.raises(core.LibraryError):
+            docs.list(core.ListQuery("favorites", parent))
+        cleared = docs.mutate_batch([one.uuid, two.uuid], "favorite", False, page.content_epoch)
+        assert cleared.content_epoch == page.content_epoch + 1
+        assert not docs.get(one.uuid).favorite
+        assert [d.uuid for d in docs.list(core.ListQuery("favorites")).items] == [three.uuid]
+        with pytest.raises(core.LibraryError) as stale:
+            docs.list(core.ListQuery("favorites", sort=sort, cursor=page.cursor))
+        assert stale.value.message_key == "document.stale_cursor"
+    finally:
+        session.close()
+
+
+# 写收藏只使查询结果失效，不触发正文保存、重建追补或全文索引刷新。
+def test_favorites_metadata_and_rollback(opened):
+    docs, db = opened
+    db.executescript("""
+        CREATE VIRTUAL TABLE search_fts_a USING fts5(title,body,category_path,tag_names);
+        UPDATE library_meta SET active_fts_slot='a';
+        INSERT INTO search_rebuild VALUES(1,'rebuild');
+    """)
+    a, b = docs.create("文档"), docs.create("另一篇")
+    docs.save(a.uuid, 1, "未改变📚", "manual", core.EditToken(str(uuid4()), 1))
+    db.execute("DELETE FROM search_rebuild_changes")
+    read_body = ("SELECT uuid,body_md,body_sha256,revision,modified_at,last_read_at "
+                 "FROM documents ORDER BY id")
+    body = db.execute(read_body).fetchall()
+    projection = db.execute("SELECT rowid,* FROM search_fts_a ORDER BY rowid").fetchall()
+    before = docs.list().content_epoch
+    db.execute("CREATE TRIGGER fail BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END")
+    with pytest.raises(core.LibraryError):
+        docs.mutate_batch([a.uuid, b.uuid], "favorite", True)
+    assert not any(d.favorite for d in docs.list().items)
+    assert docs.list().content_epoch == before
+    db.execute("DROP TRIGGER fail")
+    first = docs.mutate_batch([a.uuid], "favorite", True)
+    result = docs.mutate_batch([b.uuid, a.uuid, a.uuid], "favorite", True)
+    assert result.content_epoch == first.content_epoch + 1 == before + 2
+    assert result.changed_uuids == [b.uuid] and result.unchanged_uuids == [a.uuid]
+    repeat = docs.mutate_batch([b.uuid], "favorite", True)
+    assert not repeat.changed_uuids and repeat.content_epoch == result.content_epoch
+    assert db.execute(read_body).fetchall() == body
+    assert db.execute("SELECT rowid,* FROM search_fts_a ORDER BY rowid").fetchall() == projection
+    assert db.execute("SELECT count(*) FROM search_rebuild_changes").fetchone() == (0,)
+
+
+# 失效选择和非法动作均给出完整未改清单，恢复回收站文档时仍可见原收藏状态。
+def test_favorites_reject_invalid_batch(opened):
+    docs, db = opened
+    a, b = docs.create("活跃").uuid, docs.create("回收").uuid
+    docs.mutate_batch([b], "favorite", True)
+    db.execute("UPDATE documents SET deleted_at=1 WHERE uuid=?", (b,))
+    before = docs.list().content_epoch
+    assert not docs.list(core.ListQuery("favorites")).items
+    for ids, action, value, epoch, reason in [
+        ([a, b, a], "favorite", True, before, "missing"),
+        ([a, b], "favorite", False, before, "missing"),
+        ([a, str(uuid4())], "favorite", True, None, "missing"),
+        ([a], "favorite", True, before - 1, "stale"),
+        ([a], "toggle", True, None, "invalid"),
+        ([a], "favorite", None, None, "invalid"),
+    ]:
+        ack = docs.mutate_batch(ids, action, value, expected_epoch=epoch)
+        assert isinstance(ack, core.BatchResult) and isinstance(ack.error, core.BatchFailure)
+        assert {k: getattr(ack.error, k) for k in FAVORITES[reason]} == FAVORITES[reason]
+        assert UUID(ack.error.operation_id)
+        assert not ack.changed_uuids and ack.unchanged_uuids == sorted(set(ids))
+        assert ack.content_epoch == before
+    assert docs.mutate_batch([], "favorite", False).error.message_key == "document.empty_selection"
+    assert docs.mutate_batch([a], "favorite").error.message_key == "document.invalid_action"
+    assert docs.mutate_batch([a, "bad"], "favorite", True).error.message_key == "content.invalid_uuid"
+    for wrong in (1, "false"):
+        with pytest.raises(TypeError):
+            docs.mutate_batch([a], "favorite", wrong)
+    assert not docs.get(a).favorite and docs.list().content_epoch == before
+    db.execute("UPDATE documents SET deleted_at=NULL WHERE uuid=?", (b,))
+    assert [d.uuid for d in docs.list(core.ListQuery("favorites")).items] == [b]

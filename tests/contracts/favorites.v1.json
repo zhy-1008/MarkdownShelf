@@ -1,0 +1,8 @@
+{
+  "contract_version": 1,
+  "scope": "favorites",
+  "action": "favorite",
+  "invalid": {"code": "InvalidInput", "message_key": "document.invalid_action", "retryable": false},
+  "missing": {"code": "NotFound", "message_key": "document.not_found", "retryable": false},
+  "stale": {"code": "InvalidInput", "message_key": "content.stale_selection", "retryable": false}
+}

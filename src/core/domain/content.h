@@ -39,9 +39,18 @@ std::string sort_column(const SortSpec &sort);
 std::int64_t epoch(db::Connection &connection);
 // 若调用方捕获了选择或预览版本，在当前事务内拒绝已经漂移的范围。
 void check_epoch(db::Connection &connection, std::optional<std::int64_t> expected);
+// 当前写事务内批量预检使用的行快照，主键和状态不得跨事务复用。
+struct ActiveDocument {
+    // 本库内联接与写入所用的整数主键。
+    std::int64_t id;
+    // 结果清单中对应的规范 UUID。
+    std::string uuid;
+    // 写入前的收藏状态，用于跳过重复设置。
+    bool favorite;
+};
 // 按去重后的 UUID 顺序解析全部活跃文档，空集、失效或回收站成员均报错。
-std::vector<std::int64_t> active_document_ids(db::Connection &connection,
-                                              const std::set<std::string> &uuids);
+std::vector<ActiveDocument> active_documents(db::Connection &connection,
+                                             const std::set<std::string> &uuids);
 // 查询指定分类或标签的内部主键，失效 UUID 抛出 NotFound。
 std::int64_t entity_id(db::Connection &connection, const std::string &uuid, bool category);
 // 在写事务内更新受影响文档的活动投影、重建追补及结果版本。

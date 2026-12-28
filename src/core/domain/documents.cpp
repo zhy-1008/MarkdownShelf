@@ -191,8 +191,9 @@ std::string scope_filter(db::Connection &db, const ListQuery &q) {
                "SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id) SELECT id FROM "
                "tree)";
     }
-    if (!q.category_uuid && (q.scope == "all" || q.scope == "uncategorized")) {
-        return q.scope == "all" ? "" : " AND d.category_id IS NULL";
+    if (!q.category_uuid &&
+        (q.scope == "all" || q.scope == "favorites" || q.scope == "uncategorized")) {
+        return q.scope == "uncategorized" ? " AND d.category_id IS NULL" : "";
     }
     throw LibraryError(Code::invalid_input, "document.invalid_scope");
 }
@@ -322,6 +323,10 @@ DocumentPage Document::list(ListQuery query) {
                                     query.sort.direction + "|" + query.scope + "|" +
                                     query.category_uuid.value_or("");
             auto filter = scope_filter(db, query);
+            if (query.scope == "favorites" || query.favorite_only) {
+                filter += " AND d.favorite=1";
+                signature += "|favorite";
+            }
             std::string ids = "[";
             for (const auto &tag : tags) {
                 signature += "|" + tag;
@@ -379,6 +384,56 @@ DocumentPage Document::list(ListQuery query) {
                 page.items.push_back(summary(db, row));
             }
             return page;
+        });
+}
+
+// 明确写入目标状态，调用方重复发送同一批命令不会反转既有收藏。
+BatchResult Document::mutate_batch(std::vector<std::string> uuids, std::string action,
+                                   std::optional<bool> value, std::optional<Id> expected_epoch) {
+    const std::set<std::string> selection(uuids.begin(), uuids.end());
+    return detail::transact(
+        session_, true,
+        // 仅将写入前的输入错误转换为未更改清单，写入和提交失败必须交给事务回滚。
+        [&](db::Connection &db) {
+            BatchResult result{};
+            std::vector<detail::ActiveDocument> documents;
+            try {
+                if (action != "favorite" || !value.has_value()) {
+                    throw LibraryError(Code::invalid_input, "document.invalid_action");
+                }
+                detail::check_epoch(db, expected_epoch);
+                documents = detail::active_documents(db, selection);
+            } catch (const LibraryError &error) {
+                if (error.code() != Code::invalid_input && error.code() != Code::not_found) {
+                    throw;
+                }
+                result.unchanged_uuids.assign(selection.begin(), selection.end());
+                result.error =
+                    BatchFailure{std::string(library_error_code_name(error.code())),
+                                 error.message_key(), error.retryable(), error.operation_id()};
+                result.content_epoch = detail::epoch(db);
+                return result;
+            }
+            auto update = db.prepare("UPDATE documents SET favorite=? WHERE id=? "
+                                     "AND deleted_at IS NULL RETURNING id");
+            for (const auto &doc : documents) {
+                if (doc.favorite == *value) {
+                    result.unchanged_uuids.push_back(doc.uuid);
+                    continue;
+                }
+                update.bind_int64(1, *value ? 1 : 0);
+                update.bind_int64(2, doc.id);
+                if (!update.step()) {
+                    throw LibraryError(Code::integrity_failed, "document.favorite_failed");
+                }
+                update.step();
+                update.reset();
+                result.changed_uuids.push_back(doc.uuid);
+            }
+            // 收藏影响列表范围，但不参与四列搜索投影。
+            result.content_epoch =
+                result.changed_uuids.empty() ? detail::epoch(db) : detail::changed(db);
+            return result;
         });
 }
 

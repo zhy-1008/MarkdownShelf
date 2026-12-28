@@ -18,16 +18,18 @@ void bind_documents(py::module_ &module) {
         .def_readonly("id", &PageCursor::id);
     py::class_<ListQuery>(module, "ListQuery")
         .def(py::init<std::string, std::optional<std::string>, std::vector<std::string>, SortSpec,
-                      int, std::optional<PageCursor>>(),
+                      int, std::optional<PageCursor>, bool>(),
              py::arg("scope") = "all", py::arg("category_uuid") = std::nullopt,
              py::arg("tag_uuids") = std::vector<std::string>{}, py::arg("sort") = SortSpec{},
-             py::arg("page_size") = 50, py::arg("cursor") = std::nullopt)
+             py::arg("page_size") = 50, py::arg("cursor") = std::nullopt,
+             py::arg("favorite_only").noconvert() = false)
         .def_readonly("scope", &ListQuery::scope)
         .def_readonly("category_uuid", &ListQuery::category_uuid)
         .def_readonly("tag_uuids", &ListQuery::tag_uuids)
         .def_readonly("sort", &ListQuery::sort)
         .def_readonly("page_size", &ListQuery::page_size)
-        .def_readonly("cursor", &ListQuery::cursor);
+        .def_readonly("cursor", &ListQuery::cursor)
+        .def_readonly("favorite_only", &ListQuery::favorite_only);
     py::class_<NamedItem>(module, "NamedItem")
         .def_readonly("uuid", &NamedItem::uuid)
         .def_readonly("name", &NamedItem::name);
@@ -60,6 +62,16 @@ void bind_documents(py::module_ &module) {
         .def_readonly("saved_at", &SaveResult::saved_at)
         .def_readonly("version_created", &SaveResult::version_created)
         .def_readonly("content_epoch", &SaveResult::content_epoch);
+    py::class_<BatchFailure>(module, "BatchFailure")
+        .def_readonly("code", &BatchFailure::code)
+        .def_readonly("message_key", &BatchFailure::message_key)
+        .def_readonly("retryable", &BatchFailure::retryable)
+        .def_readonly("operation_id", &BatchFailure::operation_id);
+    py::class_<BatchResult>(module, "BatchResult")
+        .def_readonly("changed_uuids", &BatchResult::changed_uuids)
+        .def_readonly("unchanged_uuids", &BatchResult::unchanged_uuids)
+        .def_readonly("error", &BatchResult::error)
+        .def_readonly("content_epoch", &BatchResult::content_epoch);
     using Release = py::call_guard<py::gil_scoped_release>;
     py::class_<Document>(module, "Document")
         .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
@@ -74,5 +86,8 @@ void bind_documents(py::module_ &module) {
         .def("change_tags", &Document::change_tags, py::arg("document_uuids"),
              py::arg("add_tag_uuids") = std::vector<std::string>{},
              py::arg("remove_tag_uuids") = std::vector<std::string>{},
-             py::arg("expected_epoch") = py::none(), Release());
+             py::arg("expected_epoch") = py::none(), Release())
+        .def("mutate_batch", &Document::mutate_batch, py::arg("uuids"), py::arg("action"),
+             py::arg("value").noconvert() = py::none(), py::arg("expected_epoch") = py::none(),
+             Release());
 }
