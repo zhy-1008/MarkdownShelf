@@ -7,3 +7,6 @@ void bind_library(pybind11::module_ &module);
 
 // 注册文档服务、查询与不可变结果值。
 void bind_documents(pybind11::module_ &module);
+
+// 注册分类管理和库排序服务。
+void bind_taxonomy(pybind11::module_ &module);

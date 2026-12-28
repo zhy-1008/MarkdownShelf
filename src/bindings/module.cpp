@@ -10,6 +10,7 @@ namespace py = pybind11;
 PYBIND11_MODULE(_markdownshelf_core, module) {
     bind_library(module);
     bind_documents(module);
+    bind_taxonomy(module);
     module.def(
         "probe",
         // 将 Python 字符串转换为核心的 UTF-8 输入，并把探针结果映射为 Python 字典。

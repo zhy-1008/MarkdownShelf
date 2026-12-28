@@ -1,0 +1,84 @@
+#include "markdownshelf/taxonomy.h"
+
+#include "content.h"
+
+namespace markdownshelf {
+namespace {
+
+// 仅从已校验的 UUID 构造路径。空标识指向库默认配置。
+std::string setting_path(db::Connection &db, const std::optional<std::string> &uuid) {
+    if (!uuid) {
+        return "$.default_shelf_sort";
+    }
+    detail::entity_id(db, *uuid, true);
+    return "$.category_sort_by_uuid." + *uuid;
+}
+
+// 缺少分类键时继承库默认，缺少库默认时使用最近修改降序，拒绝未知配置版本。
+SortSpec read_sort(db::Connection &db, const std::string &path) {
+    auto query = db.prepare(
+        "WITH chosen(value) AS (SELECT coalesce(json_extract(settings,?1),"
+        "json_extract(settings,'$.default_shelf_sort')) FROM library_settings WHERE version=1) "
+        "SELECT json_extract(value,'$.field'),json_extract(value,'$.direction'),value IS NULL FROM "
+        "chosen");
+    query.bind_text(1, path);
+    if (!query.step()) {
+        throw LibraryError(LibraryErrorCode::unsupported_format, "settings.version");
+    }
+    if (query.column_int64(2) == 1) {
+        return {};
+    }
+    SortSpec sort{query.column_text(0).value_or(""), query.column_text(1).value_or("")};
+    detail::sort_column(sort);
+    return sort;
+}
+
+// 只修改指定 JSON 路径，读回验证持久值，防止原映射类型错误导致写入被忽略。
+SortSpec write_sort(db::Connection &db, const std::optional<std::string> &uuid,
+                    const SortSpec &sort) {
+    detail::sort_column(sort);
+    const auto path = setting_path(db, uuid);
+    auto update = db.prepare(
+        "UPDATE library_settings SET settings=json_set(settings,?1,"
+        "json_object('field',?2,'direction',?3)) WHERE version=1 RETURNING json_type(settings,?1)");
+    update.bind_text(1, path);
+    update.bind_text(2, sort.field);
+    update.bind_text(3, sort.direction);
+    if (!update.step() || update.column_text(0) != "object") {
+        throw LibraryError(LibraryErrorCode::unsupported_format, "settings.invalid");
+    }
+    update.step();
+    auto saved = read_sort(db, path);
+    if (saved.field != sort.field || saved.direction != sort.direction) {
+        throw LibraryError(LibraryErrorCode::integrity_failed, "settings.write_failed");
+    }
+    detail::changed(db);
+    return saved;
+}
+
+} // namespace
+
+// 读操作不物化继承值，后续库默认修改仍对该分类生效。
+SortSpec LibrarySettings::get_shelf_sort(std::optional<std::string> category_uuid) {
+    return detail::transact(
+        session_, false,
+        // 在同一快照确认分类存在及有效值。
+        [&](db::Connection &db) { return read_sort(db, setting_path(db, category_uuid)); });
+}
+
+// 只对实际分类设置独立偏好，空字符串不会退化成默认作用域。
+SortSpec LibrarySettings::set_category_sort(std::string category_uuid, SortSpec sort) {
+    return detail::transact(
+        session_, true,
+        // 在写队列内检查分类仍存在。
+        [&](db::Connection &db) { return write_sort(db, category_uuid, sort); });
+}
+
+// 库级配置只影响没有独立偏好的分类。
+SortSpec LibrarySettings::set_default_sort(SortSpec sort) {
+    return detail::transact(session_, true,
+                            // 不向任意实际分类写入设置。
+                            [&](db::Connection &db) { return write_sort(db, std::nullopt, sort); });
+}
+
+} // namespace markdownshelf

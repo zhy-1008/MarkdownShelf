@@ -88,6 +88,8 @@ add_library(markdownshelf_core STATIC
     src/core/domain/library_manifest.cpp
     src/core/domain/content.cpp
     src/core/domain/documents.cpp
+    src/core/domain/categories.cpp
+    src/core/domain/settings.cpp
     src/core/platform/library_files_win.cpp
     src/core/platform/session_lock_win.cpp
     src/core/migrations/migrations.cpp)
@@ -105,7 +107,8 @@ if(MARKDOWNSHELF_BUILD_BINDINGS)
         741633da746b7c738bb71f1854f957b9da660bcd2dce68d71949037f0969d0ca)
 
     pybind11_add_module(_markdownshelf_core NO_EXTRAS
-        src/bindings/module.cpp src/bindings/library.cpp src/bindings/documents.cpp)
+        src/bindings/module.cpp src/bindings/library.cpp src/bindings/documents.cpp
+        src/bindings/taxonomy.cpp)
     target_link_libraries(_markdownshelf_core PRIVATE markdownshelf_core)
     markdownshelf_compile_options(_markdownshelf_core)
     install(TARGETS _markdownshelf_core LIBRARY DESTINATION . RUNTIME DESTINATION .)
@@ -123,6 +126,7 @@ if(BUILD_TESTING)
         tests/cpp/test_abi_probe.cpp
         tests/cpp/test_sqlite.cpp
         tests/cpp/test_documents.cpp
+        tests/cpp/test_categories.cpp
         tests/cpp/test_library.cpp)
     target_include_directories(markdownshelf_core_tests SYSTEM PRIVATE "${sqlite_source_dir}")
     target_link_libraries(markdownshelf_core_tests PRIVATE markdownshelf_core GTest::gtest_main)

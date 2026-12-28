@@ -1,0 +1,6 @@
+{
+  "contract_version": 1,
+  "default": {"field": "modified_at", "direction": "desc"},
+  "promotion": {"direct_documents": 1, "promoted_children": 2, "affected_documents": 3},
+  "conflict": "category.promotion_conflict"
+}
