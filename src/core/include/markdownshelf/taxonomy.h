@@ -60,24 +60,6 @@ struct TagPage {
     std::int64_t content_epoch;
 };
 
-// 给删除预览和提交确认使用的关联变化统计，字段均为自有值。
-struct TagMutationResult {
-    // 受影响的活跃文档数。
-    std::int64_t active_documents;
-    // 受影响的回收站文档数。
-    std::int64_t trashed_documents;
-    // 新增关联条数，普通删除为零。
-    std::int64_t added_links;
-    // 移除的关联条数，预览时为预计数。
-    std::int64_t removed_links;
-    // 保留的标签 UUID，普通删除为空。
-    std::optional<std::string> retained_uuid;
-    // 移除的标签 UUID。
-    std::optional<std::string> removed_uuid;
-    // 预览对应读快照，提交对应写入后的内容版本。
-    std::int64_t content_epoch;
-};
-
 // 分类与标签的同步服务，借用调用方保持存活的会话，关闭后不可再用。
 class Taxonomy {
   public:

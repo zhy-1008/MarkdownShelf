@@ -70,5 +70,9 @@ void bind_documents(py::module_ &module) {
         .def("save", &Document::save, py::arg("uuid"), py::arg("expected_revision"),
              py::arg("markdown").noconvert(), py::arg("reason"), py::arg("edit_token"),
              py::arg("title") = py::none(), Release())
-        .def("list", &Document::list, py::arg("query") = ListQuery{}, Release());
+        .def("list", &Document::list, py::arg("query") = ListQuery{}, Release())
+        .def("change_tags", &Document::change_tags, py::arg("document_uuids"),
+             py::arg("add_tag_uuids") = std::vector<std::string>{},
+             py::arg("remove_tag_uuids") = std::vector<std::string>{},
+             py::arg("expected_epoch") = py::none(), Release());
 }

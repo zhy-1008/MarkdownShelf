@@ -1,0 +1,6 @@
+{
+  "contract_version": 1,
+  "changed": {"active_documents": 2, "trashed_documents": 0, "added_links": 3, "removed_links": 1, "retained_uuid": null, "removed_uuid": null},
+  "overlap": {"code": "InvalidInput", "message_key": "tag.conflicting_change"},
+  "stale": {"code": "InvalidInput", "message_key": "content.stale_selection"}
+}

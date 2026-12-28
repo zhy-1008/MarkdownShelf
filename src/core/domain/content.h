@@ -4,6 +4,7 @@
 #include "markdownshelf/sqlite.h"
 
 #include <functional>
+#include <set>
 
 namespace markdownshelf::detail {
 
@@ -36,6 +37,11 @@ std::string name_key(const std::string &name);
 std::string sort_column(const SortSpec &sort);
 // 读取当前事务快照的结果版本。
 std::int64_t epoch(db::Connection &connection);
+// 若调用方捕获了选择或预览版本，在当前事务内拒绝已经漂移的范围。
+void check_epoch(db::Connection &connection, std::optional<std::int64_t> expected);
+// 按去重后的 UUID 顺序解析全部活跃文档，空集、失效或回收站成员均报错。
+std::vector<std::int64_t> active_document_ids(db::Connection &connection,
+                                              const std::set<std::string> &uuids);
 // 查询指定分类或标签的内部主键，失效 UUID 抛出 NotFound。
 std::int64_t entity_id(db::Connection &connection, const std::string &uuid, bool category);
 // 在写事务内更新受影响文档的活动投影、重建追补及结果版本。

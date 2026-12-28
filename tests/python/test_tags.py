@@ -11,6 +11,8 @@ import _markdownshelf_core as core
 
 # 规范键和标签变更结果的跨语言样例。
 SAMPLE = json.loads((Path(__file__).parents[1] / "contracts/tags.v1.json").read_bytes())
+# 关联编辑使用同一返回类型，定义标识保持为空。
+LINKS = json.loads((Path(__file__).parents[1] / "contracts/document_tags.v1.json").read_bytes())
 
 
 # 使用真实库和绑定，额外连接只用于注入后续功能状态及检查已提交的行。
@@ -81,11 +83,7 @@ def snapshot(db):
 # 验证活跃与已回收引用、重名、关联去重、多标签 AND、改名失效及级联删除回滚。
 def test_tag_references_and_rollback(services):
     tags, docs, db = services
-    db.executescript("""
-        CREATE VIRTUAL TABLE search_fts_b USING fts5(title,body,category_path,tag_names);
-        UPDATE library_meta SET active_fts_slot='b';
-        INSERT INTO search_rebuild VALUES(1,'rebuild');
-    """)
+    enable_projection(db)
     category = tags.create_category("资料")
     a, b = [tags.create_tag(n) for n in ("alpha", "Beta")]
     both = docs.create("两者", category.uuid, [a.uuid, b.uuid, a.uuid])
@@ -137,3 +135,82 @@ def test_tag_references_and_rollback(services):
     assert docs.get(both.uuid).category.uuid == category.uuid
     docs.save(both.uuid, 2, "仍可编辑", "manual", core.EditToken(str(uuid4()), 1))
     assert docs.get(both.uuid).body_md == "仍可编辑"
+
+
+# 模拟已有活动槽和正在进行的重建，复用同一套快照断言。
+def enable_projection(db):
+    db.executescript("""
+        CREATE VIRTUAL TABLE search_fts_b USING fts5(title,body,category_path,tag_names);
+        UPDATE library_meta SET active_fts_slot='b';
+        INSERT INTO search_rebuild VALUES(1,'rebuild');
+    """)
+
+
+# 混合部分关联与共同标签，逐表检查提交失败、重试、重复请求及过期选择。
+def test_change_tags_batch(services):
+    tags, docs, db = services
+    enable_projection(db)
+    a, b, old, keep = [tags.create_tag(n).uuid for n in ("Alpha", "Beta", "Old", "共同📚")]
+    one = docs.create("一", tag_uuids=[old, keep])
+    two = docs.create("二", tag_uuids=[a, keep])
+    other = docs.create("三", tag_uuids=[a, b, keep])
+    docs.save(one.uuid, 1, "正文", "manual", core.EditToken(str(uuid4()), 9))
+    db.execute("DELETE FROM search_rebuild_changes")
+    before = snapshot(db)
+    page = tags.list_tags(core.TagListQuery(page_size=1))
+    args = ([one.uuid, two.uuid, other.uuid, one.uuid], [a, b, b], [old, old])
+    db.execute("CREATE TRIGGER fail BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END")
+    with pytest.raises(core.LibraryError):
+        docs.change_tags(*args)
+    assert snapshot(db) == before
+    db.execute("DROP TRIGGER fail")
+    result = docs.change_tags(*args, expected_epoch=page.content_epoch)
+    assert isinstance(result, core.TagMutationResult)
+    assert {k: getattr(result, k) for k in LINKS["changed"]} == LINKS["changed"]
+    assert result.content_epoch == page.content_epoch + 1
+    assert snapshot(db)[0] == before[0]
+    assert {t.uuid: t.active_documents for t in tags.list_tags().items} == {a: 3, b: 3, old: 0, keep: 3}
+    assert len(docs.list(core.ListQuery(tag_uuids=[a, b, keep, b])).items) == 3
+    assert db.execute("SELECT count(*) FROM search_fts_b WHERE search_fts_b MATCH 'Old'").fetchone() == (0,)
+    assert db.execute("SELECT count(*) FROM search_fts_b WHERE search_fts_b MATCH 'Alpha AND Beta'").fetchone() == (3,)
+    assert db.execute("SELECT title FROM search_rebuild_changes JOIN documents ON id=document_id "
+                      "WHERE change_epoch=? ORDER BY id", (result.content_epoch,)).fetchall() == [("一",), ("二",)]
+    after = snapshot(db)
+    repeat = docs.change_tags(*args)
+    assert repeat.content_epoch == result.content_epoch
+    assert repeat.active_documents == repeat.added_links == repeat.removed_links == 0
+    with pytest.raises(core.LibraryError) as stale:
+        docs.change_tags([one.uuid], remove_tag_uuids=[a], expected_epoch=page.content_epoch)
+    assert {k: getattr(stale.value, k) for k in LINKS["stale"]} == LINKS["stale"]
+    with pytest.raises(core.LibraryError):
+        tags.list_tags(core.TagListQuery(cursor=page.cursor))
+    assert snapshot(db) == after
+    assert docs.change_tags([two.uuid], remove_tag_uuids=[a]).removed_links == 1
+    assert {r.uuid for r in docs.list(core.ListQuery(tag_uuids=[a, b])).items} == {one.uuid, other.uuid}
+
+
+# 任何一个输入失效都应拒绝整批，包含从未建立过的待移除关系。
+def test_change_tags_invalid_selection(services):
+    tags, docs, db = services
+    a, b = [tags.create_tag(n).uuid for n in ("A", "B")]
+    live = docs.create("正常", tag_uuids=[a]).uuid
+    trash = docs.create("回收", tag_uuids=[a]).uuid
+    db.execute("UPDATE documents SET deleted_at=1 WHERE uuid=?", (trash,))
+    before = docs.list().content_epoch
+    for ids, add, remove, code in [
+        ([], [a], [], "InvalidInput"), ([live], [], [], "InvalidInput"),
+        ([live, "bad"], [b], [], "InvalidInput"), ([live], [b], ["bad"], "InvalidInput"),
+        ([live, trash], [b], [a], "NotFound"), ([live, str(uuid4())], [b], [], "NotFound"),
+        ([live], [str(uuid4())], [a], "NotFound"), ([live], [b], [str(uuid4())], "NotFound"),
+    ]:
+        with pytest.raises(core.LibraryError) as failure:
+            docs.change_tags(ids, add, remove)
+        assert failure.value.code == code
+    with pytest.raises(core.LibraryError) as failure:
+        docs.change_tags([live], [a, b], [a])
+    assert {k: getattr(failure.value, k) for k in LINKS["overlap"]} == LINKS["overlap"]
+    assert docs.list().content_epoch == before
+    assert [t.uuid for t in docs.get(live).tags] == [a]
+    assert tags.preview_delete_tag(a).trashed_documents == 1
+    assert tags.preview_delete_tag(b).removed_links == 0
+    assert docs.change_tags([live], [b]).added_links == 1

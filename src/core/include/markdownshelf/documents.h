@@ -113,6 +113,24 @@ struct SaveResult {
     std::int64_t content_epoch;
 };
 
+// 文档关联和标签定义操作共用的值快照，不借用会话或查询结果。
+struct TagMutationResult {
+    // 关系实际变化的活跃文档数，每篇只计一次。
+    std::int64_t active_documents;
+    // 关系实际变化的回收站文档数。
+    std::int64_t trashed_documents;
+    // 新增关联条数，普通删除为零。
+    std::int64_t added_links;
+    // 移除的关联条数，预览时为预计数。
+    std::int64_t removed_links;
+    // 合并后保留的标签 UUID，普通删除及编辑关联时为空。
+    std::optional<std::string> retained_uuid;
+    // 移除的标签定义 UUID，仅编辑关联时为空。
+    std::optional<std::string> removed_uuid;
+    // 预览对应读快照，提交对应写入后的内容版本。
+    std::int64_t content_epoch;
+};
+
 // 同步文档服务借用一个会话，调用方须保持会话对象存活，关闭后拒绝操作。
 class Document {
   public:
@@ -129,6 +147,11 @@ class Document {
                     std::optional<std::string> title = {});
     // 采用字段值与整数 ID 进行稳定翻页，过期或跨查询游标无效。
     DocumentPage list(ListQuery query = {});
+    // 按互斥的增删集合编辑活跃文档，返回实际变化。失效选择或非法输入整批拒绝。
+    TagMutationResult change_tags(std::vector<std::string> document_uuids,
+                                  std::vector<std::string> add_tag_uuids = {},
+                                  std::vector<std::string> remove_tag_uuids = {},
+                                  std::optional<std::int64_t> expected_epoch = {});
 
   private:
     // 借用所属会话，禁止绕过会话守护直接访问库文件。
