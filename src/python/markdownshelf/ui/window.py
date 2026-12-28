@@ -16,6 +16,8 @@ class MainWindow(QMainWindow):
     cancel_job: QToolButton
     # 有其它任务仍在运行时单独保留最近一次失败提示。
     job_failure: QLabel
+    # 显示当前库的纯文本名称或尚未开库的提示。
+    library_label: QLabel
 
     # 初始化空工作区、键盘可用的关闭入口及状态提示。
     def __init__(self, logger: EventLogger | None) -> None:
@@ -33,7 +35,9 @@ class MainWindow(QMainWindow):
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(QLabel(self.tr("尚未打开文档库")), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.library_label = QLabel(self.tr("尚未打开文档库"))
+        self.library_label.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.library_label, alignment=Qt.AlignmentFlag.AlignCenter)
         close_button = QPushButton(self.tr("退出"))
         close_button.setShortcut(QKeySequence.StandardKey.Quit)
         close_button.clicked.connect(self.close)
@@ -51,6 +55,13 @@ class MainWindow(QMainWindow):
         self.cancel_job.clicked.connect(self._cancel_first)
         self.statusBar().addPermanentWidget(self.cancel_job)
         self.cancel_job.hide()
+
+    # 恢复最小化的已有窗口，保留原最大化状态并向系统请求前台焦点。
+    def activate_library(self) -> None:
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     # 按当前票据取消，连续点击不会转交给已离开的任务。
     def _cancel_first(self) -> None:

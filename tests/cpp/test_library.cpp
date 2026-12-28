@@ -71,6 +71,22 @@ std::int64_t scalar_integer(db::Connection &connection, std::string_view sql) {
     return statement.column_int64(0).value();
 }
 
+// 同库物理副本也须竞争 UUID，异库不受影响，跨线程关闭可立即重开。
+TEST_F(LibraryTest, CoordinatesCopiesAndReleasesFromAnotherThread) {
+    auto a = Library::create(root_, "A");
+    auto b = Library::create(root_, "B");
+    auto copy = root_ / "copy";
+    fs::copy(a.root, copy, fs::copy_options::recursive);
+    auto session = Library::open(a.root, *LibraryLease::acquire(a.root));
+    auto other = LibraryLease::acquire(b.root);
+    expect_library_error(
+        // 即便在相同调用线程上，副本也不能重入。
+        [&] { LibraryLease::acquire(copy); }, Code::library_busy, "library.path_busy");
+    std::async(std::launch::async, &LibrarySession::close, session.get()).get();
+    EXPECT_TRUE(LibraryLease::acquire(copy)->valid());
+    EXPECT_TRUE(other->valid());
+}
+
 // 复制诊断值后销毁带恢复路径的异常，确认操作 ID 未被重建且诊断可独立读取。
 TEST(LibraryDiagnosticTest, KeepsOriginalOperationAfterErrorLifetime) {
     std::string expected;

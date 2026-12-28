@@ -6,11 +6,13 @@
 
 ## 当前功能与阶段
 
-阶段二已完成至 P2.1。本次免逐项批准与验收。
+阶段二已完成至 P2.2。本次免逐项批准与验收。
 
 阶段一 P1.1 至 P1.7 已结束。P1.5 至 P1.7 按用户指示逐项直接提交，无需另等交付验收。[阶段一测试与教学汇总](../testing/stage1.md)
 
 ## 需求与测试
+
+[P2.2 单库独占、同库激活与异库并行](../development/P2.2_library_instance.md) · [测试与需求证据](../testing/P2.2_library_instance.md)
 
 [P2.1 库登记、打开、迁移路径与最近库选择](../development/P2.1_library_registry.md) · [测试与需求证据](../testing/P2.1_library_registry.md)
 
@@ -94,6 +96,8 @@
 
 ## 已完成内容
 
+P2.2 每份租约用协调线程持有 UUID 互斥对象和稳定路径锁，Qt 本地端点只接收激活与备份请求。
+
 P2.1 登记以 UUID 唯一，最后一次成功打开排首位，便携根内使用相对路径。
 
 P1.1 和 P1.2 已验收。P1.2 已实现 SQLite 3.54.1 静态编入核心、连接与语句 RAII、事务提交与回滚、逐步版本迁移及 FTS5 tokenizer 注册入口。已完成源码自审、学习文档和测试证据关联。
@@ -109,6 +113,8 @@ P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提
 P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m markdownshelf --editor-probe` 运行独立内存样机。验证 IR、纯源码、图片、主题、消息时序、字符偏移和资源隔离。默认入口保持原有应用壳，样机不持久化正文。
 
 ## 已执行测试
+
+P2.2 Debug、Release 各通过 27 项 CTest、97 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P2.2_library_instance.md)
 
 P2.1 Debug、Release 各通过 26 项 CTest、74 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P2.1_library_registry.md)
 
@@ -128,4 +134,4 @@ P1.7 Debug 和 Release 各通过 26 项 CTest、88 项 pytest，含 8 项真实 
 
 ## 当前待处理事项与下一步
 
-下一功能为 P2.2 单库独占、同库激活与异库并行。本轮按用户指示直接提交至 P2.5。本轮仅本地验证和提交。
+下一功能为 P2.3 文档创建、读写、revision 与列表分页。本轮按用户指示直接提交至 P2.5。本轮仅本地验证和提交。

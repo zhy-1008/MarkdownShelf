@@ -67,6 +67,7 @@ add_library(markdownshelf_core STATIC
     src/core/domain/library.cpp
     src/core/domain/library_manifest.cpp
     src/core/platform/library_files_win.cpp
+    src/core/platform/session_lock_win.cpp
     src/core/migrations/migrations.cpp)
 target_include_directories(markdownshelf_core PUBLIC src/core/include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_features(markdownshelf_core PUBLIC cxx_std_17)

@@ -55,6 +55,8 @@ python -m pytest tests/gui
 
 第一条命令显示主窗口，手动关闭后执行下一条。第二条命令在 Qt 事件循环启动后自动关闭窗口。已在 Windows 11 x64 验证。[应用入口与调试](docs/development/P1.5_application_shell.md)
 
+默认启动尝试重开最近库。可用 `python -m markdownshelf --library "E:\笔记库"` 指定已有库。同库请求激活已有窗口，异库分别启动进程。无路径的冒烟测试和编辑器样机不读取登记。[库登记](docs/development/P2.1_library_registry.md) · [跨实例协调](docs/development/P2.2_library_instance.md)
+
 窗口内后台任务由 `JobDispatcher` 统一调度。用 `python -m pytest tests/gui/test_jobs.py -q -s` 检查心跳、取消与提交顺序。[调度协议](docs/development/P1.6_job_dispatcher.md) · [验证记录](docs/testing/P1.6_job_dispatcher.md)
 
 ## 本地编辑器样机

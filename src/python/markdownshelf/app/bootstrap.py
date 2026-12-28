@@ -3,7 +3,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QTimer, QTranslator
 from PySide6.QtWidgets import QApplication
+from _markdownshelf_core import LibraryError
 
+from .instance import LibraryInstance
+from .registry import IdentityConflict, LibraryRegistry
 from .diagnostics import Event, EventLogger, new_operation_id
 from .log_files import LogResult, log_directory
 from ..ui.window import MainWindow
@@ -39,6 +42,38 @@ def main() -> int:
     op_id = new_operation_id()
     window = create_window(Path(sys.executable).resolve(), op_id)
     smoke = "--smoke-test" in sys.argv
+    owner = None
+    failed = False
+    if not probe and (not smoke or "--library" in sys.argv):
+        try:
+            registry = LibraryRegistry(Path(sys.executable).resolve())
+            target = None
+            expected = None
+            if "--library" in sys.argv:
+                target = Path(sys.argv[sys.argv.index("--library") + 1]).absolute()
+            elif recent := registry.recent():
+                target, expected = recent[0].root, recent[0].library_uuid
+            if target is not None:
+                owner = LibraryInstance.start(registry, target, expected)
+                if owner is None:
+                    window.close()
+                    if window.logger:
+                        window.logger.record(Event.APP_STOPPED, op_id=op_id)
+                    return 0
+                owner.activate.connect(window.activate_library)
+                info = owner.session.info
+                window.library_label.setText(info.display_name)
+                window.setWindowTitle(f"{info.display_name} · MarkdownShelf")
+        except IdentityConflict:
+            failed = True
+            window.statusBar().showMessage(window.tr("文档库身份冲突，请确认主库位置。"))
+        except (OSError, LibraryError, IndexError, ValueError) as error:
+            failed = True
+            window.statusBar().showMessage({
+                "LibraryBusy": window.tr("文档库正被占用，请稍后再试。"),
+                "SchemaTooNew": window.tr("文档库版本过新，请使用兼容版本。"),
+                "NotFound": window.tr("找不到文档库，请重新选择位置。"),
+            }.get(getattr(error, "code", ""), window.tr("无法打开文档库，请检查文件和配置目录权限。")))
     if probe:
         try:
             editor = EditorView(window, logger=window.logger)
@@ -63,8 +98,11 @@ def main() -> int:
     if smoke and not probe:
         QTimer.singleShot(0, window.close)
     try:
-        return app.exec()
+        code = app.exec()
+        return 1 if failed and smoke else code
     finally:
         window.jobs.close()
+        if owner is not None:
+            owner.close()
         if window.logger is not None:
             window.logger.record(Event.APP_STOPPED, op_id=op_id)

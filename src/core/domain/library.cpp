@@ -2,6 +2,7 @@
 
 #include "../db/sqlite_internal.h"
 #include "../platform/library_files_win.h"
+#include "../platform/session_lock_win.h"
 #include "initial_sql.h"
 #include "library_internal.h"
 #include "library_manifest.h"
@@ -233,6 +234,8 @@ struct LibraryLease::State {
     platform::Directory root;
     // 保存创建租约时在清单和 DB 中核验的库 UUID。
     std::string uuid;
+    // 按用户会话串行化同 UUID 的库，在稳定路径锁之后释放。
+    std::unique_ptr<platform::SessionLock> coordinator;
     // 独占稳定文件，状态销毁时先释放锁再释放目录守护。
     platform::Handle lock;
 };
@@ -266,9 +269,11 @@ std::unique_ptr<LibraryLease> LibraryLease::acquire(const fs::path &root) try {
     auto directory = platform::resolve_directory(root);
     auto parent = platform::resolve_directory(directory.path.parent_path());
     auto info = check_library(directory, false);
+    auto coordinator = std::make_unique<platform::SessionLock>(info.library_uuid);
     auto lock = platform::lock_library_path(directory);
     auto state = std::make_unique<State>(State{std::move(parent), std::move(directory),
-                                               std::move(info.library_uuid), std::move(lock)});
+                                               std::move(info.library_uuid), std::move(coordinator),
+                                               std::move(lock)});
     return std::unique_ptr<LibraryLease>(new LibraryLease(std::move(state)));
 } catch (const db::SqliteError &error) {
     report_sqlite_error(error);
