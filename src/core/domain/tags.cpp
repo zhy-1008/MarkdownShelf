@@ -2,6 +2,8 @@
 
 #include "content.h"
 
+#include <utility>
+
 namespace markdownshelf {
 namespace {
 using Id = std::int64_t;
@@ -18,11 +20,17 @@ void check_available(Connection &db, const std::string &key, Id except = 0) {
     }
 }
 
-// 级联前收集全部引用，主键约束保证每份文档仅出现一次。
-std::vector<Id> references(Connection &db, Id id) {
-    auto query =
-        db.prepare("SELECT document_id FROM document_tags WHERE tag_id=? ORDER BY document_id");
+// 级联前按两端反向索引收集引用，合并时用并集覆盖最终目标，重叠文档只刷新一次。
+std::vector<Id> references(Connection &db, Id id, std::optional<Id> target = {}) {
+    auto query = db.prepare("SELECT document_id FROM document_tags WHERE tag_id=? "
+                            "UNION SELECT document_id FROM document_tags WHERE tag_id=? "
+                            "ORDER BY document_id");
     query.bind_int64(1, id);
+    if (target) {
+        query.bind_int64(2, *target);
+    } else {
+        query.bind_null(2);
+    }
     std::vector<Id> ids;
     while (query.step()) {
         ids.push_back(query.column_int64(0).value());
@@ -41,6 +49,46 @@ TagMutationResult impact(Connection &db, Id id, const std::string &uuid) {
     const auto active = counts.column_int64(0).value();
     const auto trash = counts.column_int64(1).value();
     return {active, trash, 0, active + trash, std::nullopt, uuid, detail::epoch(db)};
+}
+
+// 删除与合并共用级联入口，确保来源行确实被删除后才允许刷新投影。
+void erase_tag(Connection &db, Id id) {
+    auto remove = db.prepare("DELETE FROM tags WHERE id=? RETURNING id");
+    remove.bind_int64(1, id);
+    if (!remove.step()) {
+        throw LibraryError(Code::integrity_failed, "tag.delete_failed");
+    }
+    remove.step();
+}
+
+// 仅在本次事务内使用的合并计划，整数主键不跨预览和写入复用。
+struct MergePlan {
+    // 即将删除的标签主键。
+    Id source;
+    // 继续保留的标签主键。
+    Id target;
+    // 基于当前快照统计的影响范围与实际需要新增的关系数。
+    TagMutationResult result;
+};
+
+// 来源文档均失去一条关系，只有此前没有目标标签的文档才增加一条。
+MergePlan plan_merge(Connection &db, const std::string &source_uuid,
+                     const std::string &target_uuid) {
+    const auto source = detail::entity_id(db, source_uuid, false);
+    const auto target = detail::entity_id(db, target_uuid, false);
+    if (source == target) {
+        throw LibraryError(Code::invalid_input, "tag.same_target");
+    }
+    auto result = impact(db, source, source_uuid);
+    auto missing = db.prepare("SELECT count(*) FROM document_tags s WHERE s.tag_id=? "
+                              "AND NOT EXISTS (SELECT 1 FROM document_tags t "
+                              "WHERE t.document_id=s.document_id AND t.tag_id=?)");
+    missing.bind_int64(1, source);
+    missing.bind_int64(2, target);
+    missing.step();
+    result.added_links = missing.column_int64(0).value();
+    result.retained_uuid = target_uuid;
+    return {source, target, std::move(result)};
 }
 
 } // namespace
@@ -145,16 +193,47 @@ TagMutationResult Taxonomy::delete_tag(std::string uuid) {
                                 auto id = detail::entity_id(db, uuid, false);
                                 auto ids = references(db, id);
                                 auto result = impact(db, id, uuid);
-                                auto remove =
-                                    db.prepare("DELETE FROM tags WHERE id=? RETURNING id");
-                                remove.bind_int64(1, id);
-                                if (!remove.step()) {
-                                    throw LibraryError(Code::integrity_failed, "tag.delete_failed");
-                                }
-                                remove.step();
+                                erase_tag(db, id);
                                 result.content_epoch = detail::changed(db, ids);
                                 return result;
                             });
+}
+
+// 只向调用方返回自有统计和 UUID，预览结束即释放读事务。
+TagMutationResult Taxonomy::preview_merge_tags(std::string source_uuid, std::string target_uuid) {
+    return detail::transact(
+        session_, false,
+        // 在同一快照校验两端并统计重叠，包括仍在回收站的关联。
+        [&](Connection &db) { return plan_merge(db, source_uuid, target_uuid).result; });
+}
+
+// 写锁内重新计算计划，先补齐目标关系，再删除来源，最后按最终状态刷新两端文档。
+TagMutationResult Taxonomy::merge_tags(std::string source_uuid, std::string target_uuid,
+                                       std::optional<Id> expected_epoch) {
+    return detail::transact(
+        session_, true,
+        // 仅忽略同一文档已有目标的主键冲突，其他异常由事务统一回滚。
+        [&](Connection &db) {
+            detail::check_epoch(db, expected_epoch);
+            auto plan = plan_merge(db, source_uuid, target_uuid);
+            const auto ids = references(db, plan.source, plan.target);
+            auto insert =
+                db.prepare("INSERT INTO document_tags(document_id,tag_id) "
+                           "SELECT document_id,? FROM document_tags WHERE tag_id=? "
+                           "ON CONFLICT(document_id,tag_id) DO NOTHING RETURNING document_id");
+            insert.bind_int64(1, plan.target);
+            insert.bind_int64(2, plan.source);
+            Id added = 0;
+            while (insert.step()) {
+                ++added;
+            }
+            if (added != plan.result.added_links) {
+                throw LibraryError(Code::integrity_failed, "tag.incomplete_merge");
+            }
+            erase_tag(db, plan.source);
+            plan.result.content_epoch = detail::changed(db, ids);
+            return plan.result;
+        });
 }
 
 } // namespace markdownshelf

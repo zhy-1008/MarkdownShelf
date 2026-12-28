@@ -88,6 +88,11 @@ class Taxonomy {
     TagMutationResult preview_delete_tag(std::string uuid);
     // 删除定义和包括回收站在内的全部关联，保留文档及其他标签。
     TagMutationResult delete_tag(std::string uuid);
+    // 只读预览不同现存标签的合并，返回来源文档数、预计增删条数及当前版本。
+    TagMutationResult preview_merge_tags(std::string source_uuid, std::string target_uuid);
+    // 将全部来源关联并入目标，保留目标身份。可校验预览版本，失效或写失败时整体回滚。
+    TagMutationResult merge_tags(std::string source_uuid, std::string target_uuid,
+                                 std::optional<std::int64_t> expected_epoch = {});
 
   private:
     // 由上层管理生命期，同库操作在核心内串行。

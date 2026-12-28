@@ -107,6 +107,62 @@ TEST_F(ContentTest, RejectsTrashedDocumentsAndRollsBackTagEdits) {
     EXPECT_EQ(before, docs.list().content_epoch);
 }
 
+// 影响数只算来源文档，重叠关系与回收站都按复合主键去重。
+TEST_F(ContentTest, MergesOverlappingTagsIncludingTrash) {
+    Taxonomy tags(*session_);
+    Document docs(*session_);
+    auto source = tags.create_tag("来源").uuid;
+    auto target = tags.create_tag("Target").uuid;
+    docs.create("仅目标", {}, {target});
+    docs.create("仅来源", {}, {source});
+    auto both = docs.create("重叠", {}, {source, target});
+    auto trash = docs.create("回收", {}, {source});
+    inject("UPDATE documents SET deleted_at=1 WHERE title='回收'");
+    auto preview = tags.preview_merge_tags(source, target);
+    EXPECT_EQ(2, preview.active_documents);
+    EXPECT_EQ(1, preview.trashed_documents);
+    EXPECT_EQ(2, preview.added_links);
+    EXPECT_EQ(3, preview.removed_links);
+    EXPECT_EQ(2u, docs.get(both.uuid).tags.size());
+    auto result = tags.merge_tags(source, target, preview.content_epoch);
+    EXPECT_EQ(preview.content_epoch + 1, result.content_epoch);
+    EXPECT_EQ(target, result.retained_uuid);
+    EXPECT_EQ(source, result.removed_uuid);
+    EXPECT_EQ(2, result.added_links);
+    EXPECT_EQ(3, result.removed_links);
+    auto page = tags.list_tags();
+    ASSERT_EQ(1u, page.items.size());
+    EXPECT_EQ(target, page.items.front().uuid);
+    EXPECT_EQ("Target", page.items.front().name);
+    EXPECT_EQ(3, page.items.front().active_documents);
+    EXPECT_EQ(1u, docs.get(both.uuid).tags.size());
+    inject("UPDATE documents SET deleted_at=NULL");
+    EXPECT_EQ(target, docs.get(trash.uuid).tags.at(0).uuid);
+    EXPECT_THROW(tags.merge_tags(source, target), LibraryError);
+}
+
+// 目标写入被忽略、来源删除失败或预览过期均须保护原始关系。
+TEST_F(ContentTest, PreservesSourceOnIncompleteMerge) {
+    Taxonomy tags(*session_);
+    Document docs(*session_);
+    auto source = tags.create_tag("A").uuid;
+    auto target = tags.create_tag("B").uuid;
+    const auto preview = tags.preview_merge_tags(source, target);
+    auto note = docs.create("来源", {}, {source});
+    const auto before = docs.list().content_epoch;
+    EXPECT_THROW(tags.merge_tags(source, target, preview.content_epoch), LibraryError);
+    EXPECT_THROW(tags.merge_tags(source, source), LibraryError);
+    inject("CREATE TRIGGER skip BEFORE INSERT ON document_tags BEGIN SELECT raise(IGNORE); END");
+    EXPECT_THROW(tags.merge_tags(source, target), LibraryError);
+    inject("DROP TRIGGER skip; CREATE TRIGGER fail BEFORE DELETE ON tags "
+           "BEGIN SELECT raise(ABORT,'fail'); END");
+    EXPECT_THROW(tags.merge_tags(source, target), LibraryError);
+    EXPECT_EQ(before, docs.list().content_epoch);
+    EXPECT_EQ(0, tags.preview_delete_tag(target).removed_links);
+    EXPECT_EQ(source, docs.get(note.uuid).tags.at(0).uuid);
+    EXPECT_EQ(2u, tags.list_tags().items.size());
+}
+
 } // namespace markdownshelf::tests
 
 #if defined(_MSC_VER) && !defined(__clang__)

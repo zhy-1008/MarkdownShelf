@@ -56,6 +56,10 @@ void bind_taxonomy(py::module_ &module) {
              Release())
         .def("preview_delete_tag", &Taxonomy::preview_delete_tag, py::arg("uuid"), Release())
         .def("delete_tag", &Taxonomy::delete_tag, py::arg("uuid"), Release())
+        .def("preview_merge_tags", &Taxonomy::preview_merge_tags, py::arg("source_uuid"),
+             py::arg("target_uuid"), Release())
+        .def("merge_tags", &Taxonomy::merge_tags, py::arg("source_uuid"), py::arg("target_uuid"),
+             py::arg("expected_epoch") = py::none(), Release())
         .def("list_categories", &Taxonomy::list_categories, Release())
         .def("create_category", &Taxonomy::create_category, py::arg("name").noconvert(),
              py::arg("parent_uuid") = py::none(), Release())

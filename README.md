@@ -84,6 +84,8 @@ node --test src/editor/tests/protocol.test.js
 
 已有文档用 `Document.change_tags([uuid], add_tag_uuids=[tag_uuid])` 加标签，用 `remove_tag_uuids` 移除。[文档标签关联](docs/development/P2.6_document_tags.md)
 
+合并前可用 `Taxonomy.preview_merge_tags(source_uuid, target_uuid)` 检查影响，`merge_tags` 可带上预览版本。[标签合并](docs/development/P2.7_tag_merge.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

@@ -13,6 +13,8 @@ import _markdownshelf_core as core
 SAMPLE = json.loads((Path(__file__).parents[1] / "contracts/tags.v1.json").read_bytes())
 # 关联编辑使用同一返回类型，定义标识保持为空。
 LINKS = json.loads((Path(__file__).parents[1] / "contracts/document_tags.v1.json").read_bytes())
+# 来源和目标分别由测试创建，样例固定影响计数与拒绝原因。
+MERGE = json.loads((Path(__file__).parents[1] / "contracts/tag_merge.v1.json").read_bytes())
 
 
 # 使用真实库和绑定，额外连接只用于注入后续功能状态及检查已提交的行。
@@ -214,3 +216,86 @@ def test_change_tags_invalid_selection(services):
     assert tags.preview_delete_tag(a).trashed_documents == 1
     assert tags.preview_delete_tag(b).removed_links == 0
     assert docs.change_tags([live], [b]).added_links == 1
+
+
+# 合并两端的投影并集包含仅目标文档，实际改变的关系和文档数只计来源。
+def test_merge_tags_projection_and_rollback(services):
+    tags, docs, db = services
+    enable_projection(db)
+    source, target, keep = [tags.create_tag(n).uuid for n in ("Source", "TaRget📚", "Keep")]
+    category = tags.create_category("分类")
+    first = docs.create("仅来源", category.uuid, [source, keep])
+    docs.save(first.uuid, 1, "正文", "manual", core.EditToken(str(uuid4()), 1))
+    both = docs.create("重叠", tag_uuids=[source, target, keep])
+    only = docs.create("仅目标", tag_uuids=[target])
+    trash = docs.create("回收一", tag_uuids=[source])
+    shared = docs.create("回收二", tag_uuids=[source, target])
+    docs.create("无关", tag_uuids=[keep])
+    db.executescript("""
+        UPDATE documents SET deleted_at=1 WHERE title LIKE '回收%';
+        DELETE FROM search_fts_b WHERE title LIKE '回收%';
+        DELETE FROM search_rebuild_changes;
+    """)
+    page = tags.list_tags(core.TagListQuery(page_size=1))
+    before = snapshot(db)
+    preview = tags.preview_merge_tags(source, target)
+    assert preview.content_epoch == page.content_epoch
+    assert snapshot(db) == before
+    db.execute("CREATE TRIGGER fail BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END")
+    with pytest.raises(core.LibraryError):
+        tags.merge_tags(source, target)
+    assert snapshot(db) == before
+    db.execute("DROP TRIGGER fail")
+    result = tags.merge_tags(source_uuid=source, target_uuid=target, expected_epoch=preview.content_epoch)
+    for value in (preview, result):
+        assert value.removed_uuid == source and value.retained_uuid == target
+        assert {k: getattr(value, k) for k in MERGE["merge"]} == MERGE["merge"]
+    assert result.content_epoch == page.content_epoch + 1
+    assert snapshot(db)[0] == before[0]
+    assert {t.uuid: (t.name, t.active_documents) for t in tags.list_tags().items} == {
+        target: ("TaRget📚", 3), keep: ("Keep", 3),
+    }
+    assert {d.uuid for d in docs.list(core.ListQuery(tag_uuids=[target, keep])).items} == {
+        first.uuid, both.uuid,
+    }
+    with pytest.raises(core.LibraryError):
+        docs.list(core.ListQuery(tag_uuids=[source]))
+    with pytest.raises(core.LibraryError):
+        tags.list_tags(core.TagListQuery(cursor=page.cursor))
+    assert db.execute("SELECT count(*) FROM search_fts_b WHERE search_fts_b MATCH 'Source'").fetchone() == (0,)
+    assert db.execute("SELECT count(*) FROM search_fts_b WHERE search_fts_b MATCH 'Target'").fetchone() == (3,)
+    assert db.execute("SELECT count(*) FROM search_fts_b").fetchone() == (4,)
+    marks = db.execute("SELECT uuid,change_epoch FROM search_rebuild_changes "
+                       "JOIN documents ON document_id=id").fetchall()
+    assert set(marks) == {(d.uuid, result.content_epoch) for d in [first, both, only, trash, shared]}
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    db.execute("UPDATE documents SET deleted_at=NULL")
+    for doc in (trash, shared):
+        assert [t.uuid for t in docs.get(doc.uuid).tags] == [target]
+
+
+# 空来源也要使管理列表失效。失效的目标、相同两端和过期预览均须明确拒绝。
+def test_merge_tags_guards_and_empty_source(services):
+    tags, docs, _ = services
+    a, b = [tags.create_tag(n).uuid for n in ("A", "B")]
+    preview = tags.preview_merge_tags(a, b)
+    docs.create("仅目标", tag_uuids=[b])
+    before = tags.list_tags().content_epoch
+    with pytest.raises(core.LibraryError) as stale:
+        tags.merge_tags(a, b, expected_epoch=preview.content_epoch)
+    assert stale.value.message_key == "content.stale_selection"
+    for operation in (tags.preview_merge_tags, tags.merge_tags):
+        for pair, reason in (((a, a), "same"), ((a, str(uuid4())), "missing"),
+                             ((str(uuid4()), b), "missing")):
+            with pytest.raises(core.LibraryError) as failure:
+                operation(*pair)
+            assert {k: getattr(failure.value, k) for k in MERGE[reason]} == MERGE[reason]
+        with pytest.raises(core.LibraryError) as invalid:
+            operation("bad", b)
+        assert invalid.value.code == "InvalidInput"
+    assert tags.list_tags().content_epoch == before
+    result = tags.merge_tags(a, b)
+    assert result.active_documents == result.trashed_documents == 0
+    assert result.added_links == result.removed_links == 0
+    assert result.content_epoch == before + 1
+    assert [(t.uuid, t.active_documents) for t in tags.list_tags().items] == [(b, 1)]

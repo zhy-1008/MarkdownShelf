@@ -1,0 +1,6 @@
+{
+  "contract_version": 1,
+  "merge": {"active_documents": 2, "trashed_documents": 2, "added_links": 2, "removed_links": 4},
+  "same": {"code": "InvalidInput", "message_key": "tag.same_target"},
+  "missing": {"code": "NotFound", "message_key": "tag.not_found"}
+}
