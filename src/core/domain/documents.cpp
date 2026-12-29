@@ -184,6 +184,9 @@ DocumentDetail read_detail(db::Connection &db, const std::string &uuid) {
 
 // 只接受明确的范围组合，使用递归集合保留分类本身及其全部后代。
 std::string scope_filter(db::Connection &db, const ListQuery &q) {
+    if (!q.category_uuid && q.scope == "recent") {
+        return " AND d.last_read_at IS NOT NULL";
+    }
     if (q.scope == "category" && q.category_uuid) {
         detail::entity_id(db, *q.category_uuid, true);
         return " AND d.category_id IN (WITH RECURSIVE tree(id) AS ("
@@ -250,6 +253,31 @@ DocumentDetail Document::get(std::string uuid) {
                             [&](db::Connection &db) { return read_detail(db, uuid); });
 }
 
+// 锁内取时钟，重复毫秒内的激活不产生额外失效，也不重写全文投影。
+ReadResult Document::mark_read(std::string uuid) {
+    detail::check_uuid(uuid);
+    return detail::transact(
+        session_, true,
+        // 已回收和不存在的目标统一拒绝，版本更新失败会一并撤销时间写入。
+        [&](db::Connection &db) {
+            auto row = db.prepare(
+                "SELECT last_read_at FROM documents WHERE uuid=? AND deleted_at IS NULL");
+            row.bind_text(1, uuid);
+            if (!row.step()) {
+                throw LibraryError(Code::not_found, "document.not_found");
+            }
+            const auto time = now_ms();
+            if (row.column_int64(0) == time) {
+                return ReadResult{uuid, time, detail::epoch(db)};
+            }
+            auto update = db.prepare("UPDATE documents SET last_read_at=? WHERE uuid=?");
+            update.bind_int64(1, time);
+            update.bind_text(2, uuid);
+            update.step();
+            return ReadResult{uuid, time, detail::changed(db)};
+        });
+}
+
 // 在加写锁前计算规范正文、哈希与摘录，锁内只执行条件更新与失效登记。
 SaveResult Document::save(std::string uuid, Id expected_revision, std::string markdown,
                           std::string reason, EditToken edit_token,
@@ -310,8 +338,9 @@ DocumentPage Document::list(ListQuery query) {
     if (query.page_size < 1 || query.page_size > 200) {
         throw LibraryError(Code::invalid_input, "document.invalid_page");
     }
-    const auto field = detail::sort_column(query.sort);
-    const bool asc = query.sort.direction == "asc";
+    const auto sort = query.effective_sort();
+    const auto field = detail::sort_column(sort);
+    const bool asc = sort.direction == "asc";
     const std::set<std::string> tags(query.tag_uuids.begin(), query.tag_uuids.end());
     return detail::transact(
         session_, false,
@@ -320,7 +349,7 @@ DocumentPage Document::list(ListQuery query) {
             DocumentPage page{};
             page.content_epoch = detail::epoch(db);
             std::string signature = session_.info().library_uuid + "|" + field + "|" +
-                                    query.sort.direction + "|" + query.scope + "|" +
+                                    sort.direction + "|" + query.scope + "|" +
                                     query.category_uuid.value_or("");
             auto filter = scope_filter(db, query);
             if (query.scope == "favorites" || query.favorite_only) {

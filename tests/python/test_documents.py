@@ -13,6 +13,70 @@ import _markdownshelf_core as core
 
 # 收藏列表和批量错误的版本化契约。
 FAVORITES = json.loads((Path(__file__).parents[1] / "contracts/favorites.v1.json").read_bytes())
+RECENT = json.loads((Path(__file__).parents[1] / "contracts/recent.v1.json").read_bytes())
+
+
+# 读取、保存与实际打开相互独立，重开后验证时间、显式排序和重复键分页。
+def test_recent_reopen(tmp_path):
+    root = core.Library.create(tmp_path, "阅读").root
+    session = core.Library.open(root, core.LibraryLease.acquire(root))
+    query = core.ListQuery(RECENT["scope"])
+    assert [query.sort.field, query.sort.direction] == RECENT["sort"]
+    try:
+        docs = core.Document(session)
+        a, b, c, unread = [docs.create(title).uuid for title in "abcd"]
+        docs.save(a, 1, "预览", "manual", core.EditToken(str(uuid4()), 1))
+        assert docs.get(a).last_read_at is None and not docs.list(query).items
+        record = docs.mark_read(a)
+        assert record.uuid == a and record.last_read_at > 2**40
+        assert docs.list(query).content_epoch == record.content_epoch == 6
+        with closing(sqlite3.connect(root / "library.db", isolation_level=None)) as db:
+            db.execute("UPDATE documents SET last_read_at=1,modified_at=id WHERE id<=3")
+        cursor = docs.list(core.ListQuery("recent", page_size=1)).cursor
+        focused = docs.mark_read(b)
+        with pytest.raises(core.LibraryError) as stale:
+            docs.list(core.ListQuery("recent", cursor=cursor))
+        assert stale.value.message_key == "document.stale_cursor"
+    finally:
+        session.close()
+    session = core.Library.open(root, core.LibraryLease.acquire(root))
+    try:
+        docs = core.Document(session)
+        assert docs.get(b).last_read_at == focused.last_read_at
+        assert docs.get(unread).last_read_at is None
+        first = docs.list(core.ListQuery("recent", page_size=2))
+        assert [d.uuid for d in first.items] == [b, a]
+        assert [d.uuid for d in docs.list(core.ListQuery("recent", cursor=first.cursor)).items] == [c]
+        explicit = core.ListQuery("recent", sort=core.SortSpec())
+        assert [d.uuid for d in docs.list(explicit).items] == [c, b, a]
+        assert docs.list(query).items[0].uuid == b
+    finally:
+        session.close()
+
+
+# 模拟回收及提交失败，确认未写入正文版本、活动索引或追补。
+def test_recent_errors_and_metadata(opened):
+    docs, db = opened
+    a, b = (docs.create(name).uuid for name in "甲乙")
+    db.executescript("""
+        UPDATE documents SET deleted_at=1,last_read_at=1 WHERE id=2;
+        INSERT INTO search_rebuild VALUES(1,'test');
+        CREATE TRIGGER fail BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END;
+    """)
+    for uuid, code in [(b, "missing"), (str(uuid4()), "missing"), ("bad", "invalid")]:
+        with pytest.raises(core.LibraryError) as exc:
+            docs.mark_read(uuid)
+        assert exc.value.code == RECENT[code]
+    with pytest.raises(core.LibraryError):
+        docs.mark_read(a)
+    assert not docs.list(core.ListQuery("recent")).items
+    assert docs.get(a).last_read_at is None and docs.list().content_epoch == 2
+    db.execute("DROP TRIGGER fail")
+    before = docs.get(a)
+    assert docs.mark_read(a).content_epoch == 3
+    after = docs.get(a)
+    assert (before.revision, before.modified_at) == (after.revision, after.modified_at)
+    assert not db.execute("SELECT * FROM search_rebuild_changes").fetchall()
 
 
 # 真实扩展与只在测试中使用的独立数据观察连接。

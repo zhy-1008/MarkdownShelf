@@ -25,20 +25,24 @@ struct PageCursor {
 
 // 调用期间只读的分页条件，字符串及筛选集合均为自有副本。
 struct ListQuery {
-    // 全部、实际分类子树、未分类或收藏。
+    // 全部、实际分类子树、未分类、收藏或最近阅读。
     std::string scope = "all";
     // 仅实际分类范围要求提供。
     std::optional<std::string> category_uuid = std::nullopt;
     // 所有标签必须同时出现，重复 UUID 合并。
     std::vector<std::string> tag_uuids = std::vector<std::string>{};
-    // 已解析的排序选项。
-    SortSpec sort = SortSpec{};
+    // 显式排序优先，缺省时最近阅读按阅读时间降序，其余范围沿用最近修改降序。
+    std::optional<SortSpec> sort = std::nullopt;
     // 每页行数，允许 1 到 200。
     int page_size = 50;
     // 首页省略，翻页须使用同一查询。
     std::optional<PageCursor> cursor = std::nullopt;
     // 在所选范围和标签条件上叠加仅收藏筛选，收藏范围本身已包含此条件。
     bool favorite_only = false;
+    // 从范围解析缺省值，显式指定最近修改降序时也原样保留。
+    SortSpec effective_sort() const {
+        return sort.value_or(scope == "recent" ? SortSpec{"last_read_at", "desc"} : SortSpec{});
+    }
 };
 
 // 可脱离会话使用的分类或标签引用。
@@ -97,6 +101,16 @@ struct EditToken {
     std::string edit_session_id;
     // 请求确认的非负编辑序号。
     std::int64_t edit_seq;
+};
+
+// 实际打开或聚焦后提交的阅读记录，独立于编辑版本和会话生命周期。
+struct ReadResult {
+    // 本次激活的文档。
+    std::string uuid;
+    // 持久化的最近阅读时间，UTC 毫秒。
+    std::int64_t last_read_at;
+    // 提交后的库内容版本。
+    std::int64_t content_epoch;
 };
 
 // 正文事务提交后的确认快照。
@@ -167,6 +181,8 @@ class Document {
                           std::vector<std::string> tag_uuids = {});
     // 按 UUID 返回活跃文档，失效或已回收时抛出 NotFound。
     DocumentDetail get(std::string uuid);
+    // 仅在实际打开或聚焦成功后调用，返回阅读时间与版本。已回收或失效抛出 NotFound。
+    ReadResult mark_read(std::string uuid);
     // 按预期版本保存，冲突抛出 RevisionConflict。可选 title 仅更新元数据。
     SaveResult save(std::string uuid, std::int64_t expected_revision, std::string markdown,
                     std::string reason, EditToken edit_token,

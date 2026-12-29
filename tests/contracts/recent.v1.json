@@ -1,0 +1,6 @@
+{
+  "scope": "recent",
+  "sort": ["last_read_at", "desc"],
+  "missing": "NotFound",
+  "invalid": "InvalidInput"
+}

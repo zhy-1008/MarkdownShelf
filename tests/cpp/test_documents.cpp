@@ -103,6 +103,41 @@ TEST_F(ContentTest, RejectsInvalidFavoriteBatchAndRollsBackWrites) {
     EXPECT_EQ(2u, docs.mutate_batch({a, b}, "favorite", true).changed_uuids.size());
 }
 
+// 只有显式激活才使文档出现在最近阅读，版本与正文相互独立。
+TEST_F(ContentTest, RecordsOnlyExplicitReading) {
+    Document docs(*session_);
+    auto a = docs.create("甲");
+    docs.create("乙");
+    ListQuery recent{};
+    recent.scope = "recent";
+    EXPECT_FALSE(docs.get(a.uuid).last_read_at);
+    EXPECT_TRUE(docs.list(recent).items.empty());
+    const auto read = docs.mark_read(a.uuid);
+    EXPECT_EQ(3, read.content_epoch);
+    EXPECT_EQ(a.uuid, read.uuid);
+    auto page = docs.list(recent);
+    ASSERT_EQ(1u, page.items.size());
+    EXPECT_EQ(read.last_read_at, page.items.front().last_read_at);
+    EXPECT_EQ(a.modified_at, page.items.front().modified_at);
+    EXPECT_EQ(a.revision, docs.get(a.uuid).revision);
+    inject("UPDATE documents SET last_read_at=1");
+    EXPECT_GT(docs.mark_read(a.uuid).last_read_at, 1);
+    EXPECT_EQ(a.uuid, docs.list(recent).items.front().uuid);
+}
+
+// 已回收目标和版本写入故障均不能留下阅读记录。
+TEST_F(ContentTest, RollsBackReading) {
+    Document docs(*session_);
+    auto a = docs.create("甲");
+    inject(
+        "CREATE TRIGGER fail BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END");
+    EXPECT_THROW(docs.mark_read(a.uuid), LibraryError);
+    EXPECT_FALSE(docs.get(a.uuid).last_read_at);
+    inject("DROP TRIGGER fail; UPDATE documents SET deleted_at=1");
+    EXPECT_THROW(docs.mark_read(a.uuid), LibraryError);
+    EXPECT_EQ(1, docs.list().content_epoch);
+}
+
 } // namespace markdownshelf::tests
 
 #if defined(_MSC_VER) && !defined(__clang__)

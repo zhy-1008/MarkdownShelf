@@ -17,16 +17,16 @@ void bind_documents(py::module_ &module) {
         .def_readonly("content_epoch", &PageCursor::content_epoch)
         .def_readonly("id", &PageCursor::id);
     py::class_<ListQuery>(module, "ListQuery")
-        .def(py::init<std::string, std::optional<std::string>, std::vector<std::string>, SortSpec,
-                      int, std::optional<PageCursor>, bool>(),
+        .def(py::init<std::string, std::optional<std::string>, std::vector<std::string>,
+                      std::optional<SortSpec>, int, std::optional<PageCursor>, bool>(),
              py::arg("scope") = "all", py::arg("category_uuid") = std::nullopt,
-             py::arg("tag_uuids") = std::vector<std::string>{}, py::arg("sort") = SortSpec{},
+             py::arg("tag_uuids") = std::vector<std::string>{}, py::arg("sort") = std::nullopt,
              py::arg("page_size") = 50, py::arg("cursor") = std::nullopt,
              py::arg("favorite_only").noconvert() = false)
         .def_readonly("scope", &ListQuery::scope)
         .def_readonly("category_uuid", &ListQuery::category_uuid)
         .def_readonly("tag_uuids", &ListQuery::tag_uuids)
-        .def_readonly("sort", &ListQuery::sort)
+        .def_property_readonly("sort", &ListQuery::effective_sort)
         .def_readonly("page_size", &ListQuery::page_size)
         .def_readonly("cursor", &ListQuery::cursor)
         .def_readonly("favorite_only", &ListQuery::favorite_only);
@@ -55,6 +55,10 @@ void bind_documents(py::module_ &module) {
         .def(py::init<std::string, std::int64_t>(), py::arg("edit_session_id"), py::arg("edit_seq"))
         .def_readonly("edit_session_id", &EditToken::edit_session_id)
         .def_readonly("edit_seq", &EditToken::edit_seq);
+    py::class_<ReadResult>(module, "ReadResult")
+        .def_readonly("uuid", &ReadResult::uuid)
+        .def_readonly("last_read_at", &ReadResult::last_read_at)
+        .def_readonly("content_epoch", &ReadResult::content_epoch);
     py::class_<SaveResult>(module, "SaveResult")
         .def_readonly("uuid", &SaveResult::uuid)
         .def_readonly("revision", &SaveResult::revision)
@@ -79,6 +83,7 @@ void bind_documents(py::module_ &module) {
              py::arg("category_uuid") = py::none(),
              py::arg("tag_uuids") = std::vector<std::string>{}, Release())
         .def("get", &Document::get, py::arg("uuid"), Release())
+        .def("mark_read", &Document::mark_read, py::arg("uuid"), Release())
         .def("save", &Document::save, py::arg("uuid"), py::arg("expected_revision"),
              py::arg("markdown").noconvert(), py::arg("reason"), py::arg("edit_token"),
              py::arg("title") = py::none(), Release())
