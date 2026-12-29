@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -33,7 +34,9 @@ enum class LibraryErrorCode {
     // 库的文件结构、内容或身份验证失败。
     integrity_failed,
     // 文件系统、权限或数据库 I/O 失败。
-    io_error
+    io_error,
+    // 后台操作在可安全中断的位置停止。
+    cancelled
 };
 
 // 返回用于跨语言传输的英文错误码名称。
@@ -151,8 +154,10 @@ class LibrarySession {
     LibrarySession(LibraryInfo info, std::unique_ptr<State> state);
     // 保存会话元数据，关闭后仍可读取。
     const LibraryInfo info_;
-    // 串行访问连接和租约生命周期。
-    mutable std::mutex mutex_;
+    // 每项事务共享持有生命周期锁，关闭独占持有。
+    mutable std::shared_mutex mutex_;
+    // 每库只允许一个写事务，读线程可以同时取得 WAL 快照。
+    std::mutex writer_;
     // 保存存活的连接和租约，关闭后为空。
     std::unique_ptr<State> state_;
 };

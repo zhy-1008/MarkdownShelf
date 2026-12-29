@@ -43,8 +43,10 @@ void normalize(std::string &text) {
     text.resize(end);
 }
 
-// Windows CNG 一次性计算已规范化正文的 SHA-256，不经过系统代码页。
-std::string digest(std::string &text) {
+} // namespace
+
+// Windows CNG 一次性计算正文或查询签名的 SHA-256，不经过系统代码页。
+std::string detail::digest(std::string &text) {
     std::array<unsigned char, 32> bytes{};
     if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, reinterpret_cast<PUCHAR>(text.data()),
                    static_cast<ULONG>(text.size()), bytes.data(),
@@ -60,6 +62,7 @@ std::string digest(std::string &text) {
     return result;
 }
 
+namespace {
 // MD4C 同步回调借用的有界缓冲区，不在 C 回调内分配内存。
 struct Excerpt {
     // 每个 UTF-8 码点最多四字节。
@@ -139,6 +142,9 @@ std::string excerpt(const std::string &text) {
     return {out.data.data(), out.used};
 }
 
+} // namespace
+
+namespace detail {
 // 详情与列表共用前十列，列表 SQL 永远不选择完整正文。
 const std::string columns = "SELECT "
                             "d.id,d.uuid,d.title,c.uuid,c.name,d.summary,d.created_at,d.modified_"
@@ -168,6 +174,13 @@ DocumentSummary summary(db::Connection &db, db::Statement &row) {
     }
     return item;
 }
+
+} // namespace detail
+
+namespace {
+using detail::columns;
+using detail::source;
+using detail::summary;
 
 // 读取同一活跃文档的摘要、正文与修订号，不改变阅读时间。
 DocumentDetail read_detail(db::Connection &db, const std::string &uuid) {
@@ -203,6 +216,32 @@ std::string scope_filter(db::Connection &db, const ListQuery &q) {
 
 } // namespace
 
+// 绑定分类与标签关系输入，两个页面都不能把失效条件放宽为全部。
+std::string detail::list_filter(db::Connection &db, const ListQuery &query, std::string &ids,
+                                std::string &signature) {
+    const std::set<std::string> tags(query.tag_uuids.begin(), query.tag_uuids.end());
+    auto filter = scope_filter(db, query);
+    if (query.scope == "favorites" || query.favorite_only) {
+        filter += " AND d.favorite=1";
+        signature += "|favorite";
+    }
+    ids = "[";
+    for (const auto &tag : tags) {
+        signature += "|" + tag;
+        if (ids.size() > 1) {
+            ids += ",";
+        }
+        ids += std::to_string(detail::entity_id(db, tag, false));
+    }
+    ids += "]";
+    if (!tags.empty()) {
+        filter += " AND NOT EXISTS (SELECT 1 FROM json_each(:tags) t WHERE NOT EXISTS "
+                  "(SELECT 1 FROM document_tags r WHERE r.document_id=d.id AND "
+                  "r.tag_id=t.value))";
+    }
+    return filter;
+}
+
 // 分类和标签外键在同一事务中解析，任意失效标签使新文档一并回滚。
 DocumentDetail Document::create(std::string title, std::optional<std::string> category_uuid,
                                 std::vector<std::string> tag_uuids) {
@@ -210,7 +249,7 @@ DocumentDetail Document::create(std::string title, std::optional<std::string> ca
     const auto key = detail::name_key(title);
     const auto uuid = detail::make_uuid();
     std::string empty;
-    const auto hash = digest(empty);
+    const auto hash = detail::digest(empty);
     return detail::transact(
         session_, true,
         // 写入空正文和去重后的初始关系，再返回事务内读取的完整值。
@@ -292,7 +331,7 @@ SaveResult Document::save(std::string uuid, Id expected_revision, std::string ma
         title = detail::display_name(*title);
     }
     normalize(markdown);
-    const auto hash = digest(markdown);
+    const auto hash = detail::digest(markdown);
     const auto plain = excerpt(markdown);
     return detail::transact(
         session_, true,
@@ -341,7 +380,6 @@ DocumentPage Document::list(ListQuery query) {
     const auto sort = query.effective_sort();
     const auto field = detail::sort_column(sort);
     const bool asc = sort.direction == "asc";
-    const std::set<std::string> tags(query.tag_uuids.begin(), query.tag_uuids.end());
     return detail::transact(
         session_, false,
         // 读版本、校验范围和装配一页摘要必须位于同一个读快照。
@@ -351,25 +389,8 @@ DocumentPage Document::list(ListQuery query) {
             std::string signature = session_.info().library_uuid + "|" + field + "|" +
                                     sort.direction + "|" + query.scope + "|" +
                                     query.category_uuid.value_or("");
-            auto filter = scope_filter(db, query);
-            if (query.scope == "favorites" || query.favorite_only) {
-                filter += " AND d.favorite=1";
-                signature += "|favorite";
-            }
-            std::string ids = "[";
-            for (const auto &tag : tags) {
-                signature += "|" + tag;
-                if (ids.size() > 1) {
-                    ids += ",";
-                }
-                ids += std::to_string(detail::entity_id(db, tag, false));
-            }
-            ids += "]";
-            if (!tags.empty()) {
-                filter += " AND NOT EXISTS (SELECT 1 FROM json_each(:tags) t WHERE NOT EXISTS "
-                          "(SELECT 1 FROM document_tags r WHERE r.document_id=d.id AND "
-                          "r.tag_id=t.value))";
-            }
+            std::string ids;
+            auto filter = detail::list_filter(db, query, ids, signature);
             // 空阅读时间两种方向都排末尾，游标和排序复用完全相同的表达式。
             const auto key = [&](std::string alias) {
                 auto value = alias + "." + field;
@@ -399,7 +420,7 @@ DocumentPage Document::list(ListQuery query) {
             if (query.category_uuid) {
                 row.bind_text(index++, *query.category_uuid);
             }
-            if (!tags.empty()) {
+            if (!query.tag_uuids.empty()) {
                 row.bind_text(index++, ids);
             }
             row.bind_int64(index, query.page_size + 1);

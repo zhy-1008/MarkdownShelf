@@ -84,6 +84,10 @@ add_library(markdownshelf_core STATIC
     src/core/abi_probe.cpp
     src/core/db/sqlite.cpp
     src/core/db/fts5.cpp
+    src/core/search/index.cpp
+    src/core/search/tokenizer.cpp
+    src/core/search/query.cpp
+    src/core/search/matches.cpp
     src/core/domain/library.cpp
     src/core/domain/library_manifest.cpp
     src/core/domain/content.cpp
@@ -110,7 +114,7 @@ if(MARKDOWNSHELF_BUILD_BINDINGS)
 
     pybind11_add_module(_markdownshelf_core NO_EXTRAS
         src/bindings/module.cpp src/bindings/library.cpp src/bindings/documents.cpp
-        src/bindings/taxonomy.cpp)
+        src/bindings/taxonomy.cpp src/bindings/search.cpp)
     target_link_libraries(_markdownshelf_core PRIVATE markdownshelf_core)
     markdownshelf_compile_options(_markdownshelf_core)
     install(TARGETS _markdownshelf_core LIBRARY DESTINATION . RUNTIME DESTINATION .)
@@ -128,6 +132,7 @@ if(BUILD_TESTING)
         tests/cpp/test_abi_probe.cpp
         tests/cpp/test_sqlite.cpp
         tests/cpp/test_documents.cpp
+        tests/cpp/test_search.cpp
         tests/cpp/test_categories.cpp
         tests/cpp/test_tags.cpp
         tests/cpp/test_library.cpp)

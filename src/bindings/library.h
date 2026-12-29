@@ -10,3 +10,6 @@ void bind_documents(pybind11::module_ &module);
 
 // 注册分类管理和库排序服务。
 void bind_taxonomy(pybind11::module_ &module);
+
+// 注册全文查询的值类型与可跨线程取消的服务。
+void bind_search(pybind11::module_ &module);

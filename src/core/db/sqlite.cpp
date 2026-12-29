@@ -235,6 +235,16 @@ std::optional<std::int64_t> Statement::column_int64(int column) const {
     return sqlite3_column_int64(handle_.get(), column);
 }
 
+// 校验存储类型后直接读取 SQLite 浮点值，避免经显示文本舍入。
+std::optional<double> Statement::column_double(int column) const {
+    const int type = column_type(column);
+    if (type == SQLITE_NULL)
+        return std::nullopt;
+    if (type != SQLITE_FLOAT)
+        throw std::logic_error("Result column is not a real");
+    return sqlite3_column_double(handle_.get(), column);
+}
+
 // 逐列核对文本或 NULL 类型，再按字节长度复制文本，使返回值独立于当前行。
 std::optional<std::string> Statement::column_text(int column) const {
     const int type = column_type(column);

@@ -1,0 +1,9 @@
+{
+  "query": "C++ allocator",
+  "category_path": "技术笔记 / C++ / 内存",
+  "unit": "utf8_bytes",
+  "sources": ["body_text", "inline_code", "code_block", "code_block"],
+  "weights": [6, 1, 2, 2],
+  "cancel": "Cancelled",
+  "stale": "search.stale_cursor"
+}

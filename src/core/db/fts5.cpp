@@ -4,15 +4,8 @@
 
 namespace markdownshelf::db {
 
-// 获取当前连接的 FTS5 API，检查重名后注册三项回调，失败时报告参数或 SQLite 错误。
-void register_fts5_tokenizer(Connection &connection, std::string_view name,
-                             const fts5_tokenizer &tokenizer) {
-    if (name.empty() || name.find('\0') != std::string_view::npos || !tokenizer.xCreate ||
-        !tokenizer.xDelete || !tokenizer.xTokenize) {
-        throw std::invalid_argument("FTS5 requires a name and three tokenizer callbacks");
-    }
-    const std::string registered_name(name);
-
+// 通过 SQLite 类型化指针参数获取当前连接的 FTS5 扩展入口。
+fts5_api *fts_api(Connection &connection) {
     fts5_api *api = nullptr;
     {
         auto query = connection.prepare("SELECT fts5(?1)");
@@ -25,6 +18,18 @@ void register_fts5_tokenizer(Connection &connection, std::string_view name,
         query.step();
     }
 
+    return api;
+}
+
+// 获取当前连接的 FTS5 API，检查重名后注册三项回调，失败时报告参数或 SQLite 错误。
+void register_fts5_tokenizer(Connection &connection, std::string_view name,
+                             const fts5_tokenizer &tokenizer) {
+    if (name.empty() || name.find('\0') != std::string_view::npos || !tokenizer.xCreate ||
+        !tokenizer.xDelete || !tokenizer.xTokenize) {
+        throw std::invalid_argument("FTS5 requires a name and three tokenizer callbacks");
+    }
+    const std::string registered_name(name);
+    auto *api = fts_api(connection);
     void *context = nullptr;
     fts5_tokenizer existing{};
     const int lookup = api->xFindTokenizer(api, registered_name.c_str(), &context, &existing);

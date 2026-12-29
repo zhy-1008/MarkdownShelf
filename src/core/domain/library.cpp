@@ -3,6 +3,7 @@
 #include "../db/sqlite_internal.h"
 #include "../platform/library_files_win.h"
 #include "../platform/session_lock_win.h"
+#include "../search/index.h"
 #include "content.h"
 #include "initial_sql.h"
 #include "library_internal.h"
@@ -39,6 +40,8 @@ std::string error_operation_id() {
 // 翻译 SQLite 主结果码，保留占用、磁盘失败和数据损坏的语义。
 [[noreturn]] void report_sqlite_error(const db::SqliteError &error) {
     switch (error.primary_code()) {
+    case SQLITE_INTERRUPT:
+        throw LibraryError(Code::cancelled, "search.cancelled");
     case SQLITE_BUSY:
     case SQLITE_LOCKED:
         throw LibraryError(Code::library_busy, "library.database_busy");
@@ -138,6 +141,7 @@ LibraryInfo check_library(const platform::Directory &root, bool quick_check) {
     const auto asset_guard = platform::open_assets(root);
     const auto database_guard = platform::guard_database(root);
     db::Connection connection(root.path / L"library.db", db::OpenMode::read_only);
+    search::register_tokenizer(connection);
     connection.execute("PRAGMA trusted_schema=OFF");
     db::Transaction snapshot(connection, db::TransactionMode::deferred);
     auto info = read_metadata(connection, root, manifest, check_header(connection));
@@ -203,6 +207,8 @@ std::string_view library_error_code_name(LibraryErrorCode code) noexcept {
         return "IntegrityFailed";
     case Code::io_error:
         return "IoError";
+    case Code::cancelled:
+        return "Cancelled";
     }
     return "IoError";
 }
@@ -310,7 +316,7 @@ const LibraryInfo &LibrarySession::info() const noexcept {
 
 // 查询连接和库租约是否仍处于会话所有。
 bool LibrarySession::is_open() const {
-    const std::lock_guard guard(mutex_);
+    const std::shared_lock guard(mutex_);
     return state_ != nullptr;
 }
 
@@ -375,13 +381,18 @@ namespace detail {
 // 与关闭共用会话锁，按调用线程创建连接，避免线程池复用其他线程的语句或事务。
 void SessionAccess::run(LibrarySession &session, bool write,
                         const std::function<void(db::Connection &)> &operation) try {
-    const std::lock_guard guard(session.mutex_);
+    std::unique_lock writer(session.writer_, std::defer_lock);
+    if (write) {
+        writer.lock();
+    }
+    const std::shared_lock guard(session.mutex_);
     if (!session.state_) {
         throw LibraryError(Code::invalid_input, "library.closed");
     }
     const auto &root = session.state_->lease->root;
     db::Connection connection(root.path / L"library.db",
                               write ? db::OpenMode::read_write : db::OpenMode::read_only);
+    search::register_tokenizer(connection);
     connection.execute("PRAGMA trusted_schema=OFF");
     if (write) {
         connection.execute("PRAGMA synchronous=FULL");

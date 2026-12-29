@@ -1,6 +1,7 @@
 #include "content.h"
 
 #include "../platform/library_files_win.h"
+#include "../search/index.h"
 #include "library_manifest.h"
 
 #include <cstdlib>
@@ -10,37 +11,6 @@
 namespace markdownshelf::detail {
 namespace {
 using Code = LibraryErrorCode;
-
-// 用固定的目录祖先顺序和标签名称键生成四列，回收站行只移除。
-void project(db::Connection &db, const std::string &slot, const std::vector<std::int64_t> &ids) {
-    if (slot != "a" && slot != "b") {
-        throw LibraryError(Code::integrity_failed, "search.invalid_slot");
-    }
-    const auto table = "search_fts_" + slot;
-    auto remove = db.prepare("DELETE FROM " + table + " WHERE rowid=?");
-    auto insert =
-        db.prepare("INSERT INTO " + table + R"sql((rowid,title,body,category_path,tag_names)
-        WITH RECURSIVE path(id,parent_id,name,depth) AS (
-            SELECT c.id,c.parent_id,c.name,0 FROM categories c
-            JOIN documents d ON d.category_id=c.id WHERE d.id=?1
-            UNION ALL SELECT c.id,c.parent_id,c.name,p.depth+1
-            FROM categories c JOIN path p ON p.parent_id=c.id
-            LIMIT (SELECT count(*) FROM categories)
-        )
-        SELECT d.id,d.title,d.body_md,
-            coalesce((SELECT group_concat(name,' / ' ORDER BY depth DESC) FROM path),'未分类'),
-            coalesce((SELECT group_concat(t.name,' ' ORDER BY t.name_key)
-                FROM tags t JOIN document_tags dt ON dt.tag_id=t.id WHERE dt.document_id=d.id),'')
-        FROM documents d WHERE d.id=?1 AND d.deleted_at IS NULL)sql");
-    for (auto id : ids) {
-        remove.bind_int64(1, id);
-        remove.step();
-        remove.reset();
-        insert.bind_int64(1, id);
-        insert.step();
-        insert.reset();
-    }
-}
 
 } // namespace
 
@@ -172,13 +142,16 @@ std::int64_t entity_id(db::Connection &db, const std::string &uuid, bool categor
 // 空影响集仍使列表失效；存在重建任务时即使没有活动槽也必须登记追补。
 std::int64_t changed(db::Connection &db, const std::vector<std::int64_t> &ids) {
     {
-        auto state = db.prepare(
-            "SELECT active_fts_slot,(SELECT rebuild_id FROM search_rebuild) FROM library_meta");
+        auto state = db.prepare("SELECT active_fts_slot,(SELECT rebuild_id FROM "
+                                "search_rebuild),search_index_version FROM library_meta");
         if (!state.step()) {
             throw LibraryError(Code::integrity_failed, "library.invalid_metadata");
         }
         if (auto slot = state.column_text(0); slot && !ids.empty()) {
-            project(db, *slot, ids);
+            const auto version = state.column_int64(2).value();
+            if (version == search::version || version == 0) {
+                search::project(db, *slot, ids, version == search::version);
+            }
         }
         if (auto rebuild = state.column_text(1); rebuild && !ids.empty()) {
             auto mark = db.prepare("INSERT INTO search_rebuild_changes VALUES(?,?,(SELECT "

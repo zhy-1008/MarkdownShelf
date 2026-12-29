@@ -24,6 +24,9 @@ struct SqliteAccess {
     }
 };
 
+// 从当前连接取得 FTS5 扩展 API，返回值仅在该连接存活时有效。
+fts5_api *fts_api(Connection &connection);
+
 // 检查期望返回 SQLITE_OK 的调用，其他结果以操作名和结果码构造 SqliteError。
 inline void check_sqlite(int code, std::string_view operation) {
     if (code != SQLITE_OK) {

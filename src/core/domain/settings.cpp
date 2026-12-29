@@ -58,6 +58,11 @@ SortSpec write_sort(db::Connection &db, const std::optional<std::string> &uuid,
 
 } // namespace
 
+// 无关键词搜索使用库级默认，不读取实际分类的独立偏好。
+SortSpec detail::default_sort(db::Connection &db) {
+    return read_sort(db, "$.default_shelf_sort");
+}
+
 // 读操作不物化继承值，后续库默认修改仍对该分类生效。
 SortSpec LibrarySettings::get_shelf_sort(std::optional<std::string> category_uuid) {
     return detail::transact(

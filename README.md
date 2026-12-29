@@ -90,6 +90,8 @@ node --test src/editor/tests/protocol.test.js
 
 在文档实际打开或聚焦后调用 `Document.mark_read(uuid)`，用 `ListQuery(scope="recent")` 查看已读文档。[最近阅读](docs/development/P2.9_recent.md)
 
+空库可先用 `Search(session).initialize_empty()` 建立初始槽，`Search(session).query(SearchQuery("C++ allocator"))` 返回同一读快照的命中。[FTS5 多字段查询及事务内投影维护](docs/development/P2.10_search.md)
+
 ## 本地日志
 
 Python 服务从 `src/python` 加载，使用当前配置新暂存的扩展。按以上步骤构建后，运行 `python -m pytest tests/python/test_diagnostics.py` 可验证五级过滤、跨语言诊断、隐私和多进程轮转。Windows 权限、目录联接及硬链接测试需要允许相应操作的本地文件系统。

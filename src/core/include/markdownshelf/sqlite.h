@@ -123,6 +123,8 @@ class Statement {
 
     // 读取当前行的整数列，列索引从 0 开始。NULL 返回 std::nullopt，类型不符时抛出异常。
     std::optional<std::int64_t> column_int64(int column) const;
+    // 按完整双精度读取当前行的浮点列。NULL 返回空值，其他类型拒绝转换。
+    std::optional<double> column_double(int column) const;
     // 复制当前行的 UTF-8 文本列，列索引从 0 开始。NULL 返回 std::nullopt，空文本返回空字符串。
     std::optional<std::string> column_text(int column) const;
 
