@@ -4,6 +4,8 @@ from enum import Enum, auto
 from threading import Event, Lock
 from uuid import UUID
 
+from _markdownshelf_core import CancelToken
+
 
 # 由主线程发布的任务状态，终态只发布一次。
 class JobState(Enum):
@@ -102,6 +104,8 @@ class Cancelled(Exception):
 
 # 调度器拥有的跨线程取消令牌和进度槽。每次执行只允许一个工作线程写入。
 class JobContext:
+    # 与工作线程的 C++ 搜索或重建共享。核心提交和主线程取消竞争同一原子状态。
+    cancel_token: CancelToken
     # 供可中断操作等待的取消通知。
     _stop: Event
     # 串行化请求取消、更新快照和进入最终提交的判定。
@@ -113,6 +117,7 @@ class JobContext:
 
     # 为单次任务建立独立的取消信号和进度位置。
     def __init__(self) -> None:
+        self.cancel_token = CancelToken()
         self._stop = Event()
         self._lock = Lock()
         self._progress = Progress()
@@ -149,7 +154,7 @@ class JobContext:
     # 主线程尝试取消，进入提交后返回假，避免将已发布的数据报为取消。
     def _cancel(self) -> bool:
         with self._lock:
-            if self._publishing or self._stop.is_set():
+            if self._publishing or self._stop.is_set() or not self.cancel_token.cancel():
                 return False
             self._stop.set()
             return True
@@ -157,6 +162,8 @@ class JobContext:
     # 在同一临界区内读取状态及进度，避免界面出现互相矛盾的组合。
     def _snapshot(self) -> tuple[JobState, Progress]:
         with self._lock:
+            if self.cancel_token.publishing:
+                return JobState.FINISHING, Progress(Phase.PUBLISH)
             if self._publishing:
                 return JobState.FINISHING, self._progress
             if self._stop.is_set():

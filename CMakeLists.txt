@@ -88,6 +88,7 @@ add_library(markdownshelf_core STATIC
     src/core/search/tokenizer.cpp
     src/core/search/query.cpp
     src/core/search/matches.cpp
+    src/core/search/rebuild.cpp
     src/core/domain/library.cpp
     src/core/domain/library_manifest.cpp
     src/core/domain/content.cpp
@@ -133,6 +134,7 @@ if(BUILD_TESTING)
         tests/cpp/test_sqlite.cpp
         tests/cpp/test_documents.cpp
         tests/cpp/test_search.cpp
+        tests/cpp/test_rebuild.cpp
         tests/cpp/test_categories.cpp
         tests/cpp/test_tags.cpp
         tests/cpp/test_library.cpp)

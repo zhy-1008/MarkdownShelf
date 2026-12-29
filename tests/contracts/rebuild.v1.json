@@ -1,0 +1,7 @@
+{
+  "slots": ["a", "b", "a"],
+  "version": 1,
+  "busy": "LibraryBusy",
+  "cancelled": "Cancelled",
+  "rollback": "IntegrityFailed"
+}

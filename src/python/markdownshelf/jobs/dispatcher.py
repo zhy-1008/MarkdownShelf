@@ -37,6 +37,8 @@ def _execute(ticket: JobTicket, context: JobContext, work: Callable[[JobContext]
     except Cancelled:
         return JobUpdate(ticket, JobState.CANCELLED, context._snapshot()[1])
     except LibraryError as exc:
+        if exc.code == "Cancelled":
+            return JobUpdate(ticket, JobState.CANCELLED, context._snapshot()[1])
         error = JobError(exc.code, exc.message_key, exc.retryable, exc.operation_id)
     except Exception:
         error = JobError("JobFailed", "job.failed", False, str(ticket.command_id))

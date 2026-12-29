@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from uuid import UUID
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QTimer, QTranslator
 from PySide6.QtWidgets import QApplication
@@ -10,6 +11,7 @@ from .registry import IdentityConflict, LibraryRegistry
 from .diagnostics import Event, EventLogger, new_operation_id
 from .log_files import LogResult, log_directory
 from ..ui.window import MainWindow
+from ..jobs.search import maintain_index
 
 
 # 在主线程初始化窗口。日志不可用时仍保留可操作的窗口并显示本地提示。
@@ -62,6 +64,8 @@ def main() -> int:
                     return 0
                 owner.activate.connect(window.activate_library)
                 info = owner.session.info
+                # 库会话被任务持有，校验和分批写入都在后台完成，不占用整段 Python 写队列。
+                window.jobs.submit(UUID(info.library_uuid), window.tr("搜索索引"), maintain_index(owner.session))
                 window.library_label.setText(info.display_name)
                 window.setWindowTitle(f"{info.display_name} · MarkdownShelf")
         except IdentityConflict:

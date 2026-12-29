@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -148,6 +149,12 @@ class LibrarySession {
     friend class Library;
     // 在与关闭互斥的操作期间保持租约和目录身份。
     friend struct detail::SessionAccess;
+    // 重建作业在会话内独占，查询跨发布读完旧槽后才回收。
+    friend class Search;
+    // 不同 Search 实例也必须共享同一作业标志。
+    std::atomic<bool> rebuilding_{false};
+    // 只在回收旧槽时独占，正常查询与影子写入可以并行。
+    std::shared_mutex readers_;
     // 连接与租约的内部所有权类型。
     struct State;
     // 保存开库信息并接管内部状态。

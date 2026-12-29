@@ -7,7 +7,8 @@ from uuid import UUID, uuid4
 import pytest
 from PySide6.QtCore import Qt, QTimer
 
-from _markdownshelf_core import Library
+from _markdownshelf_core import Document, Library, LibraryLease, Search, SearchQuery
+from markdownshelf.jobs.search import maintain_index, query_index
 from markdownshelf.jobs import JobDispatcher, JobState, Phase, Progress, QueueFull
 from markdownshelf.ui.window import MainWindow
 
@@ -255,3 +256,91 @@ def test_progress_validation():
     for args in [("run", 1), (Phase.PROCESS, True), (Phase.VERIFY, -1), (Phase.PROCESS, 2, 1)]:
         with pytest.raises(ValueError, match="job.invalid_progress"):
             Progress(*args)
+
+
+# 在真实重建的批次边界等待按钮取消，测量状态反馈和清理终态，旧槽持续服务。
+def test_index_button_latency(window, qtbot, tmp_path):
+    root = Library.create(tmp_path, "后台").root
+    session = Library.open(root, LibraryLease.acquire(root))
+    library = UUID(session.info.library_uuid)
+    search = Search(session)
+    Document(session).create("保存")
+    search.rebuild()
+    ready = Event()
+    feedback, stopped, events = [], [], []
+
+    # 在真实进度点等待主线程的取消事件，检查批次结束后才退出。
+    def run(context):
+        # 当前调用未持有会话锁，主线程可读旧槽。
+        def step(progress):
+            if progress.done:
+                context.report(Phase.PROCESS, progress.done, progress.total)
+                ready.set()
+                context.wait_cancelled(3)
+
+        return search.rebuild(context.cancel_token, step)
+
+    # 在窗口已接收调度状态后采样，避免等待断言的轮询开销。
+    def record(update):
+        events.append(update)
+        if update.state is JobState.CANCELLING:
+            assert "取消中" in window.statusBar().currentMessage()
+            feedback.append((perf_counter() - start) * 1000)
+        elif update.state is JobState.CANCELLED:
+            stopped.append((perf_counter() - start) * 1000)
+
+    window.jobs.updated.connect(record)
+    try:
+        for _ in range(30):
+            ready.clear()
+            window.jobs.submit(library, "搜索索引", run)
+            qtbot.waitUntil(ready.is_set)
+            start = perf_counter()
+            qtbot.mouseClick(window.cancel_job, Qt.MouseButton.LeftButton)
+            qtbot.waitUntil(lambda: window.jobs.first() is None)
+            assert events[-1].state is JobState.CANCELLED
+            assert not search.needs_rebuild()
+        for name, values in [("index_feedback_ms", feedback), ("index_stopped_ms", stopped)]:
+            assert len(values) == 30
+            print(name, "p50/p95/max", *(round(sorted(values)[i], 3) for i in (14, 28, 29)))
+        window.jobs.submit(library, "搜索索引", maintain_index(session, force=True))
+        qtbot.waitUntil(lambda: window.jobs.first() is None)
+        assert events[-1].value.active_slot == "b"
+        window.jobs.submit(library, "查询", query_index(session, SearchQuery("保存")))
+        qtbot.waitUntil(lambda: window.jobs.first() is None)
+        assert events[-1].value.items[0].title == "保存"
+    finally:
+        session.close()
+
+
+# 关窗切断交付后，工作线程仍在安全边界撤销影子数据，不发布旧任务结果。
+def test_close_during_index(window, qtbot, tmp_path):
+    root = Library.create(tmp_path, "关窗").root
+    session = Library.open(root, LibraryLease.acquire(root))
+    search = Search(session)
+    Document(session).create("旧索引")
+    before = search.rebuild()
+    ready, cleaned = Event(), Event()
+
+    # 在 Qt 关闭时通过真实核心令牌完成清理。
+    def run(context):
+        # 暂停在提交首批数据之后，确保关闭发生在发布前。
+        def progress(step):
+            if step.done:
+                ready.set()
+                context.wait_cancelled(3)
+
+        try:
+            return search.rebuild(context.cancel_token, progress)
+        finally:
+            cleaned.set()
+
+    try:
+        window.jobs.submit(UUID(session.info.library_uuid), "索引", run)
+        qtbot.waitUntil(ready.is_set)
+        window.close()
+        qtbot.waitUntil(cleaned.is_set)
+        assert not search.needs_rebuild()
+        assert search.query(SearchQuery("旧索引")).content_epoch == before.content_epoch
+    finally:
+        session.close()

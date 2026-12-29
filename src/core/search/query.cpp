@@ -137,6 +137,7 @@ SearchPage Search::query(SearchQuery query, const CancelToken *cancel_token) {
         (query.scope != "all" && query.scope != "category" && query.scope != "uncategorized"))
         throw LibraryError(Code::invalid_input, "search.invalid_query");
     const auto expr = search::parse(query.text);
+    const std::shared_lock reader(session_.readers_);
     return detail::transact(session_, false,
                             // 会话共享锁保证关闭与本次查询互斥。
                             [&](db::Connection &db) {

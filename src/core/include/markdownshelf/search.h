@@ -2,6 +2,7 @@
 
 #include "markdownshelf/documents.h"
 #include <atomic>
+#include <functional>
 #include <map>
 
 namespace markdownshelf {
@@ -10,19 +11,73 @@ namespace markdownshelf {
 class CancelToken {
   public:
     // 发出不可撤销的取消请求，不阻塞等待工作线程。
-    void cancel() noexcept {
-        cancelled_.store(true);
+    bool cancel() noexcept {
+        auto expected = State::running;
+        return state_.compare_exchange_strong(expected, State::cancelled);
     }
     // 在安全边界读取取消标志。
     bool cancelled() const noexcept {
-        return cancelled_.load();
+        return state_.load() == State::cancelled;
+    }
+    // 发布已接管令牌后不再接受取消，调度器应显示安全收尾。
+    bool publishing() const noexcept {
+        return state_.load() == State::publishing;
     }
     // 工作线程在可中断位置抛出结构化取消异常。
     void check() const;
 
   private:
-    // 只保存这一次任务的中止意图。
-    std::atomic<bool> cancelled_{false};
+    // 仅重建服务可在最终校验后接管令牌。
+    friend class Search;
+    // 单次任务的互斥终态，避免发布与取消同时获准。
+    enum class State {
+        // 可以取消。
+        running,
+        // 停止后续批次。
+        cancelled,
+        // 不可撤回的发布边界。
+        publishing
+    };
+    // 调度器与工作线程在同一原子变量上竞争。
+    std::atomic<State> state_{State::running};
+};
+
+// 后台重建向调度器报告的阶段，回调均在事务外执行。
+enum class IndexPhase {
+    // 初始文档分页。
+    scan,
+    // 正在追补并发变更。
+    catch_up,
+    // 准备核验完整性与切换。
+    verify
+};
+
+// 单次回调的自有快照，由调用线程同步交付。
+struct IndexProgress {
+    // 进度所属阶段。
+    IndexPhase phase;
+    // 当前阶段累计提交至影子槽的行数。
+    std::int64_t done;
+    // 首次扫描的起始行数，追补总量动态变化时为空。
+    std::optional<std::int64_t> total;
+};
+
+// 仅在正式发布后返回，数值均可脱离会话使用。
+struct IndexRebuildReport {
+    // 发布成功的 a 或 b。
+    std::string active_slot;
+    // 新索引使用的分词版本。
+    int index_version;
+    // 切换时有效的活跃文档数。
+    std::int64_t documents;
+    // 重算的变更记录总数，同篇可反复出现。
+    std::int64_t replayed;
+    // 切换事务提交的版本。
+    std::int64_t content_epoch;
+    // 最后一次取得写入位置至提交完成的耗时，毫秒。
+    double publish_ms;
+    // 旧槽回收失败时保留，下一次重建重新清理。
+    bool cleanup_pending;
 };
 
 // 搜索条件均为自有值。查询不借用 Python 对象或界面状态。
@@ -84,6 +139,11 @@ class Search {
     explicit Search(LibrarySession &session) : session_(session) {}
     // 仅允许无活动索引且没有文档的空库建立初始槽，其他状态拒绝。
     void initialize_empty();
+    // 在后台检查活动槽、版本及未完成的重建标记。没有兼容索引时返回真。
+    bool needs_rebuild();
+    // 只写非活动槽，按安全批次响应取消。进度回调在工作线程执行，异常触发清理。
+    IndexRebuildReport rebuild(CancelToken *cancel_token = nullptr,
+                               const std::function<void(IndexProgress)> &progress_sink = {});
     // 查询同一快照。取消、失效筛选或游标、没有兼容索引均抛出库错误。
     SearchPage query(SearchQuery query, const CancelToken *cancel_token = nullptr);
 
