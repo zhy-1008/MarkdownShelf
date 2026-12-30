@@ -47,11 +47,11 @@ test("按字节限制正文和一次载入", () => {
 
 // 主题命令必须携带完整白名单颜色，不允许注入任意 CSS 或重放。
 test("只应用新主题", () => {
-    const tokens = {background: "#101010", text: "#fafafa", accent: "#ccbb22"};
-    const theme = {schema_version: 1, generation: 2, theme_id: "dark", tokens};
+    const theme = require("../../../tests/contracts/theme.v2.json");
+    const {tokens} = theme;
     const command = {...sample.identity, edit_seq: 1, kind: "set_theme", theme};
     assert.ok(accepts(command, session));
-    for (const change of [{generation: 1}, {tokens: null}, {tokens: {...tokens, text: "url(x)"}}]) {
+    for (const change of [{generation: 1}, {schema_version: 1}, {tokens: null}, {tokens: {...tokens, nav: -1}}, {tokens: {...tokens, text: "url(x)"}}]) {
         assert.equal(accepts({...command, theme: {...theme, ...change}}, session), false);
     }
 });

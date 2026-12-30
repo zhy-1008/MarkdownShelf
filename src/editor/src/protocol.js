@@ -24,13 +24,17 @@ function validPosition(text, position) {
             && n >= 0 && n <= text.length && !/[\uDC00-\uDFFF]/.test(text.charAt(n))));
 }
 
-// 主题只允许约定的三种语义色和递增的版本号。
+// 校验完整颜色集和逻辑像素，拒绝 CSS 表达式与重复版本。
 function validTheme(theme, generation) {
+    const colors = ["background", "surface", "text", "muted", "accent", "focus", "selected",
+        "link", "code", "keyword", "string", "disabled", "line"];
+    const sizes = ["body", "nav", "lineHeight"];
     return exact(theme, ["schema_version", "theme_id", "generation", "tokens"])
-        && theme.schema_version === 1 && ["light", "dark"].includes(theme.theme_id)
+        && theme.schema_version === 2 && ["light", "dark"].includes(theme.theme_id)
         && Number.isSafeInteger(theme.generation) && theme.generation > generation
-        && exact(theme.tokens, ["background", "text", "accent"])
-        && Object.values(theme.tokens).every(v => typeof v === "string" && /^#[\da-f]{6}$/i.test(v));
+        && exact(theme.tokens, [...colors, ...sizes])
+        && colors.every(k => typeof theme.tokens[k] === "string" && /^#[\da-f]{6}$/i.test(theme.tokens[k]))
+        && sizes.every(k => Number.isInteger(theme.tokens[k]) && theme.tokens[k] >= 12 && theme.tokens[k] <= 64);
 }
 
 // 命令必须来自同一文档、代次及当前序号。重复载入和已经处理的刷新不得重放。
@@ -40,7 +44,8 @@ function accepts(command, session) {
         || !UUID_PATTERN.test(command.doc_uuid) || !Number.isSafeInteger(command.editor_generation)
         || command.editor_generation < 1 || command.editor_generation !== session.editor_generation
         || !Number.isSafeInteger(command.edit_seq) || command.edit_seq < 0
-        || command.edit_seq !== session.edit_seq) return false;
+        || (command.kind !== "set_theme" && command.edit_seq !== session.edit_seq)
+        || command.edit_seq > session.edit_seq) return false;
     if (command.kind === "load") {
         return !session.loaded && command.edit_seq === 0 && exact(command, [...common, "markdown"])
             && validText(command.markdown);

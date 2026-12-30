@@ -108,6 +108,10 @@ def test_source_roundtrip_and_selection(open_editor, qtbot):
     qtbot.waitUntil(lambda: bridge.edit_seq == 1)
     assert bridge.markdown == CONTRACT["markdown"]
     bridge.select_source(*CONTRACT["utf8_range"])
+    bridge.set_theme("dark")
+    qtbot.waitUntil(lambda: bridge.theme_applied == 2)
+    assert evaluate(qtbot, view, "getComputedStyle(document.body).backgroundColor") == "rgb(18, 34, 54)"
+    assert evaluate(qtbot, view, "getComputedStyle(area,'::selection').backgroundColor") == "rgb(22, 63, 91)"
     request = bridge.flush()
     qtbot.waitUntil(lambda: bridge.flushed is not None)
     assert bridge.flushed == (request, 1, CONTRACT["utf16_range"])

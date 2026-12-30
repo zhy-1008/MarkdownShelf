@@ -10,6 +10,7 @@ from .instance import LibraryInstance
 from .registry import IdentityConflict, LibraryRegistry
 from .diagnostics import Event, EventLogger, new_operation_id
 from .log_files import LogResult, log_directory
+from ..ui.theme import ThemeManager
 from ..ui.window import MainWindow
 from ..jobs.search import maintain_index
 
@@ -42,7 +43,15 @@ def main() -> int:
     if translator.load("qtbase_zh_CN", translations):
         app.installTranslator(translator)
     op_id = new_operation_id()
-    window = create_window(Path(sys.executable).resolve(), op_id)
+    executable = Path(sys.executable).resolve()
+    try:
+        config = LibraryRegistry(executable).file.with_name("config.json")
+    except OSError:
+        config = None
+    window = create_window(executable, op_id)
+    themes = ThemeManager(app, config, window.logger)
+    themes.warning.connect(lambda: window.statusBar().showMessage(window.tr("外观配置不可用，请检查目录权限。")))
+    window.add_theme_action(themes)
     smoke = "--smoke-test" in sys.argv
     owner = None
     failed = False
@@ -81,7 +90,7 @@ def main() -> int:
             }.get(getattr(error, "code", ""), window.tr("无法打开文档库，请检查文件和配置目录权限。")))
     if probe:
         try:
-            editor = EditorView(window, logger=window.logger)
+            editor = EditorView(window, logger=window.logger, themes=themes)
             window.setCentralWidget(editor)
             window.setWindowTitle(window.tr("MarkdownShelf · 离线编辑器样机"))
             app.aboutToQuit.connect(editor.shutdown)

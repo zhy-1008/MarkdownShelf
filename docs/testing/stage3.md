@@ -1,0 +1,22 @@
+# 阶段三桌面交互验证进度
+
+## 复现命令
+
+2026-12-31，Windows x64、CPython 3.12.10、仓库锁定的 PySide6、Node 24.22.3。在真实登录桌面运行，沙箱内 WebEngine 创建 profile 时出现 Windows 0x80000003。使用 [README](../../README.md) 严格构建并安装到对应暂存目录，纯 Qt 改动复用同一版扩展。所有计数为单套配置当次累计回归。
+
+~~~powershell
+node --test src/editor/tests/protocol.test.js
+foreach ($config in "debug","release") {
+    ctest --preset "win-x64-$config" --output-on-failure
+    $env:PYTHONPATH="$PWD\.stage\$config;$PWD\src\python"
+    .venv/Scripts/python.exe -c "import _markdownshelf_core as c; print(c.__file__)"
+    .venv/Scripts/python.exe -m pytest tests/python tests/gui -q -ra --tb=short -o junit_family=xunit1 "--basetemp=build/tmp/p3-$config-$(New-Guid)" "--junitxml=build/sky/p3-$config.xml"
+}
+git diff --cached --check
+~~~
+
+## 本机结果
+
+| 功能 | 验收范围 | CTest | pytest | 教学与证据 |
+| --- | --- | ---: | ---: | --- |
+| P3.1 Design Tokens、ThemeManager 和基础组件 | T16 | 48 | 146 | [讲解](../development/P3.1_theme.md) · [验证](../testing/P3.1_theme.md) |

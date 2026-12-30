@@ -7,6 +7,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QWidget
 
 from ..app.diagnostics import EventLogger
+from ..ui.theme import ThemeManager
 from .bridge import EditorBridge
 from .resources import ENTRY, GIF, SVG, LocalFiles, RequestFilter, resources
 
@@ -51,7 +52,8 @@ class EditorView(QWebEngineView):
 
     # 在导航之前装好协议、拦截器和固定信道。校验失败不加载页面。
     def __init__(self, parent: QWidget, markdown: str = SAMPLE, *, doc_uuid: UUID | None = None,
-                 generation: int = 1, logger: EventLogger | None = None):
+                 generation: int = 1, logger: EventLogger | None = None,
+                 themes: ThemeManager | None = None):
         super().__init__(parent)
         files = resources()
         self.profile = QWebEngineProfile()
@@ -81,7 +83,7 @@ class EditorView(QWebEngineView):
         self.setAcceptDrops(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         channel = QWebChannel(page)
-        self.bridge = EditorBridge(channel, doc_uuid or uuid4(), generation, markdown, logger)
+        self.bridge = EditorBridge(channel, doc_uuid or uuid4(), generation, markdown, logger, themes)
         channel.registerObject("editor", self.bridge)
         page.setWebChannel(channel)
         self.setPage(page)

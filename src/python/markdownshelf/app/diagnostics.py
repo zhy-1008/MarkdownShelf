@@ -34,6 +34,8 @@ class Level(IntEnum):
 
 # Python 只接收预定义的事件，动态内容不能作为事件名。
 class Event(Enum):
+    # 本地主题或配置无法完整应用。
+    THEME_FAILED = "theme.failed"
     # 应用初始化完成。
     APP_STARTED = "app.started"
     # 应用开始正常退出。

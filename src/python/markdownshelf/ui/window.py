@@ -56,6 +56,13 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.cancel_job)
         self.cancel_job.hide()
 
+    # 样机从状态栏切换主题，不注册额外全局键位。
+    def add_theme_action(self, themes) -> None:
+        button = QToolButton(self)
+        button.setText(self.tr("切换主题"))
+        button.clicked.connect(themes.toggle)
+        self.statusBar().addPermanentWidget(button)
+
     # 恢复最小化的已有窗口，保留原最大化状态并向系统请求前台焦点。
     def activate_library(self) -> None:
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)

@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "theme_id": "dark",
+  "generation": 2,
+  "tokens": {
+    "background": "#122236",
+    "surface": "#0D1B2D",
+    "text": "#E6F1FC",
+    "muted": "#A0BBD2",
+    "accent": "#87CEEB",
+    "focus": "#ACDEFF",
+    "selected": "#163F5B",
+    "link": "#87CEEB",
+    "code": "#0D1A2B",
+    "keyword": "#D9B5FF",
+    "string": "#8FE0CC",
+    "disabled": "#89A3B9",
+    "line": "#304C66",
+    "body": 16,
+    "nav": 14,
+    "lineHeight": 24
+  }
+}

@@ -4,6 +4,9 @@ from uuid import UUID
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from ..ui.theme import ThemeManager
+from ..ui.theme.tokens import Snapshot, snapshot
+from ..ui.theme.web_theme_adapter import WebThemeAdapter
 from ..app.diagnostics import EventLogger, new_operation_id
 
 
@@ -13,11 +16,6 @@ MAX_BODY = 1_048_576
 MAX_MESSAGE = MAX_BODY * 6 + 1024
 # Web 消息数字须在 JavaScript 安全整数范围内。
 MAX_INT = 2**53 - 1
-# 样机只展示两组本地主题的最小快照。
-_THEMES = {
-    "light": {"background": "#ffffff", "text": "#24323e", "accent": "#176c60"},
-    "dark": {"background": "#172029", "text": "#e5ecf1", "accent": "#82d7c2"},
-}
 
 
 # 将 UTF-8 半开字节区间转换为 Qt 与 JS 的 UTF-16 区间，落在编码内部时拒绝。
@@ -77,6 +75,8 @@ class EditorBridge(QObject):
     _pending: tuple[int, int] | None
     # 最近确认的刷新结果，包含请求号、序号和可空的 UTF-16 区间。
     flushed: tuple[int, int, list[int] | None] | None
+    # 持有页面就绪前收到的最新值，延迟到首次载入后下发。
+    _theme: Snapshot
     # 最新下发的主题版本号。
     _theme_generation: int
     # 页面已确认的主题版本号。
@@ -90,7 +90,7 @@ class EditorBridge(QObject):
 
     # 每个页面只载入一次给定初始缓冲，身份、版本和长度无效时拒绝构造。
     def __init__(self, parent: QObject, doc_uuid: UUID, generation: int, markdown: str,
-                 logger: EventLogger | None = None):
+                 logger: EventLogger | None = None, themes: ThemeManager | None = None):
         super().__init__(parent)
         if (
             not isinstance(doc_uuid, UUID) or type(generation) is not int
@@ -106,6 +106,9 @@ class EditorBridge(QObject):
         self.markdown = markdown
         self.edit_seq = self._request = 0
         self._pending = self.flushed = None
+        self._theme = themes.current if themes else snapshot("light", 1)
+        if themes:
+            themes.theme_changed.connect(self.apply_theme)
         self._theme_generation = self.theme_applied = 0
         self._logger = logger
         self._op_id = new_operation_id()
@@ -143,12 +146,16 @@ class EditorBridge(QObject):
     # 按当前页面单调递增的版本下发白名单主题，未知名称不改变状态。
     def set_theme(self, name: str) -> None:
         self._require_ready()
-        tokens = _THEMES[name]
-        self._theme_generation += 1
-        self._send("set_theme", theme={
-            "schema_version": 1, "theme_id": name, "generation": self._theme_generation,
-            "tokens": tokens,
-        })
+        self.apply_theme(snapshot(name, self._theme_generation + 1))
+
+    # 仅在已加载的页面下发最新版本，关闭后忽略全局通知。
+    def apply_theme(self, theme: Snapshot) -> None:
+        if self._closed or theme.generation < self._theme.generation:
+            return
+        self._theme = theme
+        if self.ready and theme.generation > self._theme_generation:
+            self._theme_generation = theme.generation
+            self._send("set_theme", theme=WebThemeAdapter.payload(theme))
 
     # 先限制原始消息再校验字段。拒绝时不回显载荷，不改变原有正文和序号。
     @Slot(str, result=bool)
@@ -177,7 +184,7 @@ class EditorBridge(QObject):
         if kind == "ready" and not event and not self.ready:
             self.ready = True
             self._send("load", markdown=self.markdown)
-            self.set_theme("light")
+            self.apply_theme(self._theme)
             return True
         if not self.ready:
             return False

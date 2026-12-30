@@ -5,7 +5,7 @@ body {
   margin: 0;
   background: var(--background, Canvas);
   color: var(--text, CanvasText);
-  font: menu;
+  font: var(--nav, 14px) "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 header { display: flex; align-items: center; gap: .5rem; padding: .8rem 1.2rem; }
 button {
@@ -17,7 +17,11 @@ button {
   border-radius: .4rem;
   padding: .4rem .7rem;
 }
-button:focus-visible, button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+header { background: var(--surface); border-bottom: 1px solid var(--line); }
+button:focus-visible { outline: 2px solid var(--focus); }
+button:disabled { color: var(--disabled); }
+button[aria-pressed="true"] { background: var(--selected); color: var(--link); font-weight: 600; }
+#notice { color: var(--muted); }
 #notice { margin-left: auto; }
 main { flex: 1; min-height: 0; }
 section[hidden], section .vditor-toolbar { display: none !important; }
@@ -27,4 +31,12 @@ section.vditor { border: none; }
   background-color: var(--background);
 }
 .vditor .vditor-sv { font-family: Consolas, monospace; }
-::selection { color: var(--background); background-color: var(--accent); }
+.vditor .vditor-ir, .vditor .vditor-sv {
+  font-size: var(--body); line-height: var(--lineHeight);
+  color: var(--text); background: var(--background); caret-color: var(--focus);
+}
+.vditor .vditor-reset pre, .vditor .vditor-reset code { background: var(--code); color: var(--link); }
+.vditor .hljs-keyword { color: var(--keyword); }
+.vditor .hljs-string { color: var(--string); }
+.vditor .vditor-reset a { color: var(--link); }
+::selection { color: var(--text); background-color: var(--selected); }

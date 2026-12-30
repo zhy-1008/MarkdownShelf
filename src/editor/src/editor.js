@@ -137,7 +137,7 @@ async function start(bridge, config) {
             case "set_theme": {
                 const {generation, theme_id, tokens} = command.theme;
                 for (const [key, value] of Object.entries(tokens)) {
-                    document.documentElement.style.setProperty("--" + key, value);
+                    document.documentElement.style.setProperty("--" + key, typeof value === "number" ? value + "px" : value);
                 }
                 for (const editor of [ir, source]) {
                     editor.setTheme(theme_id === "dark" ? "dark" : "classic", theme_id);
