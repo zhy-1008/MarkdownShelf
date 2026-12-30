@@ -1,0 +1,198 @@
+from uuid import UUID
+
+from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
+
+from ..theme.tokens import COVERS, METRICS as M
+from .base import icon
+from .books import cover
+from ..pages.welcome import local_time
+
+
+# UUID 确定纸张和线条，标题与分类单独参与前景绘制，移动不换纸色。
+def cover_key(item):
+    sign = ("‹/›", "≡", "◎", "›_", "◇", "⑂")[UUID(item.category.uuid).int % 6] if item.category else "▤"
+    return UUID(item.uuid).int % len(COVERS), item.title.strip()[:1].upper()[:1], sign
+
+
+# 列表表头和行共享列边界，时间靠右对齐。
+def columns(width: int) -> tuple[int, int, int, int]:
+    return M["gutter"] + M["pad"], int(width * 0.35), int(width * 0.55), width - M["bookWidth"]
+
+
+# 在指定逻辑矩形绘制单行纯文本，按真实字体宽度省略过长内容。
+def text(p, rect, value, color, size, bold=False, right=False):
+    if rect.width() < M["sm"]:
+        return
+    font = QFont([M["font"], M["chinese"]])
+    font.setPixelSize(size)
+    font.setBold(bold)
+    p.setFont(font)
+    p.setPen(QColor(color))
+    align = Qt.AlignmentFlag.AlignRight if right else Qt.AlignmentFlag.AlignLeft
+    p.drawText(rect, align | Qt.AlignmentFlag.AlignVCenter,
+               QFontMetrics(font).elidedText(value, Qt.TextElideMode.ElideRight, rect.width()))
+
+
+# 无控件逐行绘制的书架委托。主线程借用视图的当前主题与尺寸。
+class DocumentDelegate(QStyledItemDelegate):
+    # 统一提供布局尺寸，滚动时无需逐篇测量。
+    def sizeHint(self, option, index):
+        return self.parent().cell()
+
+    # 先画选择、焦点与分隔，再在单元格内裁剪，避免窄窗口串列。
+    def paint(self, p, option, index):
+        view = self.parent()
+        item = index.data(Qt.ItemDataRole.UserRole)
+        t = view.themes.current.tokens
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(option.rect.topLeft())
+        rect = QRect(0, 0, option.rect.width(), option.rect.height())
+        p.setClipRect(rect)
+        state = QStyle.StateFlag
+        selected = bool(option.state & state.State_Selected)
+        if selected or option.state & state.State_MouseOver:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(t["selected" if selected else "hover"]))
+            p.drawRoundedRect(rect.adjusted(1, 2, -1, -2), t["radius"], t["radius"])
+        if option.state & state.State_HasFocus:
+            p.setPen(QPen(QColor(t["focus"]), t["ring"]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(rect.adjusted(2, 2, -2, -2), t["radius"], t["radius"])
+        p.setPen(QColor(t["line"]))
+        p.drawLine(0, rect.bottom(), rect.right(), rect.bottom())
+        category = item.category.name if item.category else self.tr("未分类")
+        if view.grid:
+            self._card(p, item, t, rect.width(), category)
+        else:
+            self._row(p, item, t, rect.width(), category, selected)
+        p.restore()
+
+    # 逐个测量标签，空间不足时省略，完整名称保留在提示及属性栏。
+    def _tags(self, p, item, t, x, y, end):
+        font = QFont([t["font"], t["chinese"]])
+        font.setPixelSize(t["small"])
+        for tag in item.tags:
+            width = min(QFontMetrics(font).horizontalAdvance(tag.name) + t["pad"] + t["xs"], end - x)
+            if width < t["control"]:
+                break
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(t["chip"]))
+            p.drawRoundedRect(QRect(x, y, width, t["lineHeight"]), t["xs"], t["xs"])
+            text(p, QRect(x + t["sm"], y, width - t["pad"], t["lineHeight"]),
+                 tag.name, t["muted"], t["small"])
+            x += width + t["sm"]
+
+    # 封面右侧显示标题、两行摘要、标签和分类时间；空正文使用中文空态。
+    def _card(self, p, item, t, width, category):
+        gap, pad, line = t["gap"], t["pad"], t["lineHeight"]
+        book = min(t["bookWidth"], width // 3)
+        height = int(book * t["bookHeight"] / t["bookWidth"])
+        x, y = book + gap + pad, (t["cardHeight"] - height) // 2
+        w = width - x - pad
+        shadow = QColor(t["shadow"])
+        shadow.setAlpha(42)
+        p.fillRect(gap - 2, y + t["xs"], book + 3, height, shadow)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(gap, y, book, height, cover(*cover_key(item)))
+        top = (t["cardHeight"] - t["bookHeight"]) // 2
+        text(p, QRect(x, top, w - (line if item.favorite else 0), line), item.title, t["text"], t["body"], True)
+        if item.favorite:
+            text(p, QRect(x + w - line, top, line, line), "★", t["star"], t["body"], right=True)
+        summary = " ".join(item.summary.split()) or self.tr("暂无正文")
+        font = QFont([t["font"], t["chinese"]])
+        font.setPixelSize(t["nav"])
+        metrics = QFontMetrics(font)
+        split = 0
+        while split < len(summary) and metrics.horizontalAdvance(summary[:split + 1]) <= w:
+            split += 1
+        for offset, segment in enumerate((summary[:split], summary[split:])):
+            text(p, QRect(x, top + line + gap + offset * line, w, line), segment, t["muted"], t["nav"])
+        self._tags(p, item, t, x, top + line * 4, x + w)
+        bottom = top + t["bookHeight"] - line
+        icon("folder", t["muted"]).paint(p, QRect(x, bottom + t["xs"], pad, pad))
+        text(p, QRect(x + line, bottom, w - t["bookWidth"], line), category, t["muted"], t["small"])
+        text(p, QRect(x, bottom, w, line), local_time(item.modified_at), t["muted"], t["small"], right=True)
+
+    # 列表显示同一摘要中的图标、标题、分类、标签和最近修改时间。
+    def _row(self, p, item, t, width, category, selected):
+        a, b, c, d = columns(width)
+        height, pad = t["row"], t["pad"]
+        color = COVERS[cover_key(item)[0]][0] if self.parent().themes.current.theme_id == "light" else t["link"]
+        icon("document", color).paint(p, QRect(pad, (height - t["icon"]) // 2, t["icon"], t["icon"]))
+        text(p, QRect(a, 0, b - a - pad * 2, height), item.title, t["text"], t["nav"], selected)
+        if item.favorite:
+            text(p, QRect(b - pad * 2, 0, pad * 2, height), "★", t["star"], t["body"])
+        text(p, QRect(b, 0, c - b - pad, height), category, t["muted"], t["nav"])
+        self._tags(p, item, t, c, (height - t["lineHeight"]) // 2, d)
+        text(p, QRect(d, 0, width - d - pad, height), local_time(item.modified_at), t["muted"],
+             t["small"], right=True)
+
+
+# 一个 QListView 保留两种布局下相同的模型、选择和滚动锚点。
+class Documents(QListView):
+    # 只有明确双击或回车才发出打开意图。
+    opened = Signal(str)
+    # 当前是否按多列排列。
+    grid: bool
+    # 仅在绘制时读取最新主题。
+    themes: object
+
+    # 固定自上而下的行顺序，自动根据可用宽度计算列数。
+    def __init__(self, model, themes):
+        super().__init__()
+        self.themes, self.grid = themes, True
+        self.setAccessibleName(self.tr("书架"))
+        self.setModel(model)
+        self.setItemDelegate(DocumentDelegate(self))
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(True)
+        self.setMovement(QListView.Movement.Static)
+        self.setUniformItemSizes(True)
+        self.setMouseTracking(True)
+        self.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.doubleClicked.connect(lambda index: self.opened.emit(index.data(Qt.ItemDataRole.UserRole).uuid))
+        themes.theme_changed.connect(self._repaint)
+
+    # 重绘封面及文案，忽略信号上的快照参数。
+    def _repaint(self, theme):
+        self.viewport().update()
+
+    # 视口扣除滚动条后均分列宽，列表始终一列。
+    def cell(self) -> QSize:
+        width = max(1, self.viewport().width())
+        count = max(1, (width + M["section"]) // M["cardWidth"]) if self.grid else 1
+        return QSize(max(1, (width - 1) // count), M["cardHeight"] if self.grid else M["row"])
+
+    # 重排后恢复可见锚点，网格与列表共用选中索引。
+    def layout_view(self, grid):
+        anchor = self.currentIndex()
+        if not anchor.isValid() or not self.visualRect(anchor).intersects(self.viewport().rect()):
+            anchor = self.indexAt(self.viewport().rect().topLeft())
+        self.grid = grid
+        self.setFlow(QListView.Flow.LeftToRight if grid else QListView.Flow.TopToBottom)
+        self.setWrapping(grid)
+        self.setGridSize(self.cell() if self.grid else QSize())
+        self.doItemsLayout()
+        if anchor.isValid():
+            self.scrollTo(anchor)
+
+    # 响应左右栏和主窗口宽度变化，避免滚动条出现后最后一列换行。
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setGridSize(self.cell() if self.grid else QSize())
+
+    # 只处理书架自身有焦点的回车和退出键。
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.clearSelection()
+            self.setCurrentIndex(self.model().index(-1))
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.currentIndex().isValid():
+                self.opened.emit(self.currentIndex().data(Qt.ItemDataRole.UserRole).uuid)
+        else:
+            super().keyPressEvent(event)

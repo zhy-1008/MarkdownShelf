@@ -27,6 +27,7 @@ class QtThemeAdapter:
             QWidget {{ color:{text}; selection-background-color:{selected}; selection-color:{text}; }}
             QMainWindow, QDialog, QMenu, QAbstractItemView, QStatusBar {{ background:{background}; }}
             QFrame[panel="side"], QWidget[panel="side"] {{ background:{surface}; }}
+            QFrame[panel="group"] {{ border-top:1px solid {line}; }}
             QWidget[panel="page"] {{ background:{background}; }}
             QLabel[role="hero"] {{ font-size:{hero}px; font-weight:{weight}; }}
             QLabel[role="title"] {{ font-size:{title}px; font-weight:{weight}; }}
@@ -54,6 +55,9 @@ class QtThemeAdapter:
             QPushButton:pressed, QToolButton:pressed {{ background:{pressed}; color:{text}; }}
             QPushButton:disabled, QLineEdit:disabled, QComboBox:disabled, QToolButton:disabled {{
                 background:{chip}; border-color:transparent; color:{disabled};
+            }}
+            QPushButton[kind="nav"]:disabled, QPushButton[kind="flat"]:disabled {{
+                background:transparent; color:{disabled};
             }}
             QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus, QTreeWidget:focus {{
                 border:{ring}px solid {focus};

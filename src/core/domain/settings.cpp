@@ -63,6 +63,54 @@ SortSpec detail::default_sort(db::Connection &db) {
     return read_sort(db, "$.default_shelf_sort");
 }
 
+// 仅返回受支持的视图版本，避免把新版本当作空状态写回。
+std::string LibrarySettings::get_shelf_state() {
+    return detail::transact(
+        session_, false,
+        // 旧库无此字段，使用空对象让窗口决定全局初始视图。
+        [](db::Connection &db) {
+            auto read = db.prepare(
+                "SELECT coalesce(json_extract(settings,'$.shelf'),'{}') FROM library_settings "
+                "WHERE version=1 AND (json_type(settings,'$.shelf') IS NULL OR "
+                "json_extract(settings,'$.shelf.version')=1)");
+            if (!read.step()) {
+                throw LibraryError(LibraryErrorCode::unsupported_format, "settings.version");
+            }
+            return read.column_text(0).value();
+        });
+}
+
+// 仅合并独立的书架字段，避免覆盖分类排序，布局变化不影响内容查询。
+void LibrarySettings::set_shelf_state(std::string state) {
+    if (state.size() > 65536) {
+        throw LibraryError(LibraryErrorCode::invalid_input, "settings.size");
+    }
+    detail::transact(
+        session_, true,
+        // 先校验绑定文本再交给 JSON 函数，错误状态不改变旧值。
+        [&](db::Connection &db) {
+            auto check = db.prepare(
+                "SELECT CASE WHEN json_valid(?1) THEN json_type(?1,'$.version')='integer' "
+                "AND json_extract(?1,'$.version')=1 AND json_extract(?1,'$.view') "
+                "IN ('grid','list') ELSE 0 END");
+            check.bind_text(1, state);
+            if (!check.step() || check.column_int64(0) != 1) {
+                throw LibraryError(LibraryErrorCode::invalid_input, "settings.shelf");
+            }
+            auto write = db.prepare(
+                "UPDATE library_settings SET settings=json_set(settings,'$.shelf',json(?1)) "
+                "WHERE version=1 AND json_type(settings)='object' AND "
+                "(json_type(settings,'$.shelf') IS NULL OR "
+                "json_extract(settings,'$.shelf.version')=1) "
+                "RETURNING singleton");
+            write.bind_text(1, state);
+            if (!write.step()) {
+                throw LibraryError(LibraryErrorCode::unsupported_format, "settings.version");
+            }
+            return write.step();
+        });
+}
+
 // 读操作不物化继承值，后续库默认修改仍对该分类生效。
 SortSpec LibrarySettings::get_shelf_sort(std::optional<std::string> category_uuid) {
     return detail::transact(

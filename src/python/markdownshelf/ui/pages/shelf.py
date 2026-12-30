@@ -1,0 +1,282 @@
+from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from ..components.base import Button, bar, label, menu
+from ..components.books import cover
+from ..components.documents import Documents, columns, cover_key, text
+from ..components.navigation import Navigation
+from ..theme.tokens import METRICS as M
+from .welcome import ThemeButton, local_time
+
+
+# 按文档行的实际列宽绘制列表标题，随主题和视口同步更新。
+class Header(QFrame):
+    # 读取列表宽度和当前主题的主线程视图。
+    view: Documents
+
+    # 表头独立于滚动区域。
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setFixedHeight(M["tabs"])
+
+    # 标题和时间列在不同缩放下仍与正文对齐。
+    def paintEvent(self, event):
+        p = QPainter(self)
+        t = self.view.themes.current.tokens
+        width = self.view.viewport().width()
+        p.fillRect(self.rect(), self.palette().alternateBase())
+        starts = (*columns(width), width)
+        for i, name in enumerate((self.tr("标题"), self.tr("分类"), self.tr("标签"), self.tr("最近修改"))):
+            text(p, QRect(starts[i], 0, starts[i + 1] - starts[i] - M["pad"], self.height()),
+                 name, t["muted"], t["nav"], True, i == 3)
+        p.end()
+
+
+# 可独立关闭的右侧属性栏。单击仅更新摘要，打开和收藏使用各自的信号。
+class Details(QScrollArea):
+    # 关闭右侧栏。
+    dismissed = Signal()
+    # 打开当前 UUID。
+    opened = Signal(str)
+    # 显式设置收藏的目标状态。
+    favorite = Signal(str, bool)
+
+    # 内容高度不足时允许滚动。
+    def __init__(self):
+        super().__init__()
+        self.setMinimumWidth(M["leftWidth"])
+        self.setWidgetResizable(True)
+        self.show_item(None)
+
+    # 用只读摘要填充属性，不加载正文也不写最近阅读。
+    def show_item(self, item):
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(*([M["section"]] * 4))
+        layout.setSpacing(M["pad"])
+        head = bar(self.tr("文档属性"))
+        head.layout().addWidget(label(self.tr("文档属性"), "subtitle"))
+        head.layout().addStretch()
+        close = Button(self.tr("关闭属性"), "flat", "close", compact=True)
+        close.clicked.connect(self.dismissed)
+        head.layout().addWidget(close)
+        layout.addWidget(head)
+        if item is None:
+            layout.addWidget(label(self.tr("选择文档查看属性"), "muted"))
+        else:
+            book = QLabel()
+            book.setPixmap(cover(*cover_key(item)))
+            center = Qt.AlignmentFlag.AlignHCenter
+            layout.addWidget(book, alignment=center)
+            title = label(item.title, "subtitle")
+            title.setWordWrap(True)
+            layout.addWidget(title, alignment=center)
+            read = Button(self.tr("打开文档"), "primary", "document")
+            read.clicked.connect(lambda: self.opened.emit(item.uuid))
+            layout.addWidget(read, alignment=center)
+            for name, value in (
+                (self.tr("分类"), item.category.name if item.category else self.tr("未分类")),
+                (self.tr("标签"), "  ".join(t.name for t in item.tags) or self.tr("无")),
+                (self.tr("最近修改"), local_time(item.modified_at)),
+            ):
+                row = bar(name)
+                row.layout().addWidget(label(name, "muted"))
+                row.layout().addSpacing(M["pad"])
+                value_label = label(value)
+                value_label.setWordWrap(True)
+                row.layout().addWidget(value_label, 1)
+                layout.addWidget(row)
+            star = Button(self.tr("取消收藏") if item.favorite else self.tr("加入收藏"), "link", "star")
+            star.clicked.connect(lambda: self.favorite.emit(item.uuid, not item.favorite))
+            layout.addWidget(star)
+            layout.addWidget(label(self.tr("正文摘要"), "muted"))
+            summary = label(item.summary or self.tr("暂无正文"))
+            summary.setWordWrap(True)
+            layout.addWidget(summary)
+        layout.addStretch()
+        self.setWidget(body)
+
+
+# 书架页面组合导航、工具栏和两个可调整区域，所有库写操作由控制器处理。
+class Shelf(QWidget):
+    # 用户主动选择排序字段和方向。
+    sort_requested = Signal(str, str)
+    # 新建单篇文档。
+    create_requested = Signal()
+    # 请求返回书架主页。
+    home = Signal()
+    # 左栏导航。
+    nav: Navigation
+    # 中部网格或列表。
+    view: Documents
+    # 右侧文档摘要。
+    details: Details
+    # 左栏与主体之间的宽度调节器。
+    outer: QSplitter
+    # 内容与右栏之间的宽度调节器。
+    inner: QSplitter
+    # 书架、标签管理共用的顶部区域下方页面栈。
+    pages: QStackedWidget
+    # 主书架页。
+    shelf: QWidget
+    # 当前范围名称。
+    title: QLabel
+    # 列表表头。
+    header: Header
+    # 空结果提示。
+    empty: QWidget
+    # 视图选择按钮。
+    modes: list
+    # 排序及方向菜单。
+    order: Button
+    # 仅用于显示已生效的排序。
+    sort: tuple
+    # 前进与后退导航。
+    history: list
+    # 独立栏开关。
+    switches: list
+    # 由核心字段映射到菜单名称。
+    fields: dict
+    # 顶部书架入口。
+    tab: Button
+
+    # 顶栏不随属性栏变窄；未交付的操作保留不可用状态。
+    def __init__(self, model, library_button, themes):
+        super().__init__()
+        self.fields = {"modified_at": self.tr("最近修改"), "last_read_at": self.tr("最近阅读"),
+                       "created_at": self.tr("创建时间"), "title": self.tr("标题")}
+        self.sort = ("modified_at", "desc")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.outer, self.inner = QSplitter(), QSplitter()
+        for split in (self.outer, self.inner):
+            split.setChildrenCollapsible(False)
+            split.setHandleWidth(M["border"])
+        layout.addWidget(self.outer)
+        self.nav = Navigation(library_button, themes)
+        self.outer.addWidget(self.nav)
+        center = QWidget()
+        self.outer.addWidget(center)
+        self.outer.setStretchFactor(1, 1)
+        stack = QVBoxLayout(center)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(0)
+        self.switches = [Button(title, "flat", glyph, compact=True) for title, glyph in (
+            (self.tr("切换左侧栏"), "left"), (self.tr("切换右侧栏"), "right"))]
+        self.history = [Button(title, "flat", glyph, compact=True) for title, glyph in (
+            (self.tr("后退"), "back"), (self.tr("前进"), "forward"))]
+        self.details = Details()
+        self.details.dismissed.connect(lambda: self.toggle(1))
+        for i, button in enumerate(self.switches):
+            button.clicked.connect(lambda _, n=i: self.toggle(n))
+        stack.addWidget(self._toolbar(themes))
+        tabs = bar(self.tr("工作区"))
+        tabs.setFixedHeight(M["tabs"])
+        tabs.setProperty("panel", "side")
+        self.tab = Button(self.tr("书架"), "normal", "library")
+        self.tab.clicked.connect(self.home)
+        tabs.layout().addWidget(self.tab)
+        tabs.layout().addStretch()
+        tabs.layout().addWidget(self.switches[1])
+        stack.addWidget(tabs)
+        self.pages = QStackedWidget()
+        stack.addWidget(self.pages)
+        self.pages.addWidget(self.inner)
+        self.shelf = QWidget()
+        self.inner.addWidget(self.shelf)
+        self.inner.addWidget(self.details)
+        self.inner.setStretchFactor(0, 1)
+        main = QVBoxLayout(self.shelf)
+        main.setContentsMargins(M["section"], M["section"], M["section"], 0)
+        self.title = label(self.tr("全部文档"), "heading")
+        self.title.setMinimumWidth(0)
+        self.order = Button(self.tr("最近修改"), "flat", "sort")
+        self.modes = [Button(title, "flat", glyph, compact=True) for title, glyph in (
+            (self.tr("网格"), "grid"), (self.tr("列表"), "list"))]
+        main.addWidget(self._actions())
+        self.view = Documents(model, themes)
+        self.header = Header(self.view)
+        main.addWidget(self.header)
+        main.addWidget(self.view, 1)
+        self.empty = bar(self.tr("空书架"), True)
+        self.empty.layout().addStretch()
+        self.empty.layout().addWidget(label(self.tr("还没有该范围的文档"), "subtitle"),
+                                      alignment=Qt.AlignmentFlag.AlignCenter)
+        self.empty.layout().addWidget(self._new_button(), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.empty.layout().addStretch()
+        main.addWidget(self.empty, 1)
+        self.empty.hide()
+        self.set_grid(True)
+
+    # 新建命令由顶部和空态共用。
+    def _new_button(self):
+        button = Button(self.tr("新建文档"), "primary", "plus")
+        button.clicked.connect(self.create_requested)
+        return button
+
+    # 尚未接入的入口明确禁用，不向用户呈现可提交的假操作。
+    def _toolbar(self, themes):
+        top = bar(self.tr("书架工具栏"))
+        top.setFixedHeight(M["bar"])
+        line = top.layout()
+        line.setContentsMargins(M["sm"], 0, M["pad"], 0)
+        for button in [self.switches[0], *self.history]:
+            line.addWidget(button)
+        search = Button(self.tr("搜索标题、正文、分类或标签"), "nav", "search")
+        search.setEnabled(False)
+        search.setMaximumWidth(M["cardWidth"])
+        line.addWidget(search, 1)
+        line.addStretch()
+        transfer = Button(self.tr("导入"), "flat", "import")
+        transfer.setEnabled(False)
+        line.addWidget(transfer)
+        line.addWidget(self._new_button())
+        line.addWidget(ThemeButton(themes))
+        return top
+
+    # 排序控件只由用户激活触发写入，回填使用纯文本和勾选状态。
+    def _actions(self):
+        actions = bar(self.tr("书架视图"))
+        line = actions.layout()
+        line.addWidget(self.title, 1)
+        order = menu(self.order, self.tr("排序"))
+        self.order.setMenu(order)
+
+        # 展开时读取有效排序，更新勾选不触发业务动作。
+        def populate():
+            order.clear()
+            for key, title in self.fields.items():
+                action = order.addAction(title)
+                action.setCheckable(True)
+                action.setChecked(key == self.sort[0])
+                action.triggered.connect(lambda _, k=key: self.sort_requested.emit(k, self.sort[1]))
+            order.addSeparator()
+            for key, title in (("asc", self.tr("升序")), ("desc", self.tr("降序"))):
+                action = order.addAction(title)
+                action.setCheckable(True)
+                action.setChecked(key == self.sort[1])
+                action.triggered.connect(lambda _, k=key: self.sort_requested.emit(self.sort[0], k))
+
+        order.aboutToShow.connect(populate)
+        line.addWidget(self.order)
+        for i, button in enumerate(self.modes):
+            button.setCheckable(True)
+            button.clicked.connect(lambda _, grid=i == 0: self.set_grid(grid))
+            line.addWidget(button)
+        return actions
+
+    # 同一模型内调整布局和列宽，保留选择。
+    def set_grid(self, grid):
+        self.header.setVisible(not grid)
+        self.view.layout_view(grid)
+        for i, button in enumerate(self.modes):
+            button.setChecked(grid == (i == 0))
+
+    # 独立切换左右栏，Qt 分隔器保留隐藏前的宽度。
+    def toggle(self, index):
+        pane = (self.nav, self.details)[index]
+        pane.setVisible(pane.isHidden())

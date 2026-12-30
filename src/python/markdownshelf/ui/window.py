@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QToolButton, QVBoxLayout, QWidget
 
@@ -9,6 +9,8 @@ from ..jobs import JobDispatcher, JobState, JobUpdate, Phase
 
 # 主线程拥有的顶层窗口。子控件由 Qt 对象树回收，窗口不访问文档库。
 class MainWindow(QMainWindow):
+    # 销毁控件前通知当前工作区保存视图。
+    closing = Signal()
     # 保存本进程共享的日志服务，目录不可用时为空。
     logger: EventLogger | None
     # 窗口唯一的后台调度器，随关闭事件停止。
@@ -32,7 +34,10 @@ class MainWindow(QMainWindow):
         layout.addStretch()
         title = QLabel("MarkdownShelf")
         font = title.font()
-        font.setPointSizeF(font.pointSizeF() * 2)
+        if font.pixelSize() > 0:
+            font.setPixelSize(font.pixelSize() * 2)
+        else:
+            font.setPointSizeF(font.pointSizeF() * 2)
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title, alignment=Qt.AlignmentFlag.AlignCenter)
@@ -118,6 +123,7 @@ class MainWindow(QMainWindow):
 
     # 先切断结果投递，避免等待后台文件操作而阻塞事件循环。
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.closing.emit()
         self.jobs.close()
         super().closeEvent(event)
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Iterator
 from uuid import UUID, uuid4
 
-from _markdownshelf_core import Library, LibraryLease, LibrarySession
+from _markdownshelf_core import Library, LibraryError, LibraryLease, LibrarySession
 
 from .profile_lock import exclusive
 
@@ -177,7 +177,16 @@ class LibraryRegistry:
             raise IdentityConflict("registry.changed")
         current = Entry(info.library_uuid, info.root, info.display_name)
         self._check(self.recent(), current, choose_primary)
-        session = Library.open(info.root, LibraryLease.acquire(info.root))
+        # 异常退出后系统对象可能短时仍被占用。每次都重新获取完整租约，不重放开库写入。
+        for delay in (0.01, 0.03, 0.06, 0):
+            try:
+                lease = LibraryLease.acquire(info.root)
+                break
+            except LibraryError as error:
+                if error.code != "LibraryBusy" or not delay:
+                    raise
+                time.sleep(delay)
+        session = Library.open(info.root, lease)
         try:
             actual = session.info
             if actual.library_uuid != current.library_uuid:

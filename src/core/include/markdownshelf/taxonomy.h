@@ -104,6 +104,10 @@ class LibrarySettings {
   public:
     // 只绑定指定库，不共享其他库配置。
     explicit LibrarySettings(LibrarySession &session) : session_(session) {}
+    // 读取本库上次书架的版本化 JSON，首次访问返回空对象。
+    std::string get_shelf_state();
+    // 仅更改书架视图偏好，拒绝未知版本及过大载荷，不失效文档游标。
+    void set_shelf_state(std::string state);
     // 实际分类返回独立配置或继承值，省略 UUID 返回库默认。
     SortSpec get_shelf_sort(std::optional<std::string> category_uuid = {});
     // 只更改仍存在的分类，非法枚举失败，返回持久化后的排序。

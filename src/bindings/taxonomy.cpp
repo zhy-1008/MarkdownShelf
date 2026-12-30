@@ -22,6 +22,9 @@ void bind_taxonomy(py::module_ &module) {
         .def_readonly("content_epoch", &CategoryDeleteResult::content_epoch);
     py::class_<LibrarySettings>(module, "LibrarySettings")
         .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
+        .def("get_shelf_state", &LibrarySettings::get_shelf_state, Release())
+        .def("set_shelf_state", &LibrarySettings::set_shelf_state, py::arg("state").noconvert(),
+             Release())
         .def("get_shelf_sort", &LibrarySettings::get_shelf_sort,
              py::arg("category_uuid") = py::none(), Release())
         .def("set_category_sort", &LibrarySettings::set_category_sort, py::arg("category_uuid"),

@@ -13,6 +13,7 @@ from ..app.registry import Entry, IdentityConflict, LibraryRegistry
 from ..i18n import error_text
 from ..jobs.search import maintain_index
 from ..ui.components.base import Button, menu
+from .shelf import ShelfController
 from ..ui.pages.welcome import CreateLibrary, Welcome
 
 
@@ -28,6 +29,8 @@ def launch(root: Path, expected: str | None) -> bool:
 
 # 每进程主窗口的导航控制器，持有至多一份库会话，退出时先关任务再关会话。
 class Libraries(QObject):
+    # 成功开库后随窗口持有的书架控制器。
+    shelf: ShelfController | None
     # 窗口负责实际页面和主线程调度。
     window: object
     # 程序路径决定便携配置目录。
@@ -45,7 +48,7 @@ class Libraries(QObject):
     def __init__(self, window, executable, themes):
         super().__init__(window)
         self.window, self.executable, self.themes = window, executable, themes
-        self.owner = None
+        self.owner = self.shelf = None
         self.forwarded = self.failed = False
         QShortcut(QKeySequence.StandardKey.Open, window, activated=self.choose)
 
@@ -168,17 +171,13 @@ class Libraries(QObject):
 
     # 登记成功后替换欢迎页，工作区只接收活动库的可视入口。
     def _workspace(self, info):
-        button = self.library_button(info.display_name)
-        from ..ui.components.base import bar
-        from ..ui.pages.welcome import ThemeButton
-        panel = bar(self.tr("文档库"), True)
-        panel.layout().addWidget(button)
-        panel.layout().addStretch()
-        panel.layout().addWidget(ThemeButton(self.themes))
-        self.window.setCentralWidget(panel)
+        self.shelf = ShelfController(self.window, self.owner.session, self.themes,
+                                     self.library_button(info.display_name))
 
     # 阻断迟到回调，再交还本地端点和独占租约。
     def close(self):
+        if self.shelf:
+            self.shelf.close()
         self.window.jobs.close()
         if self.owner:
             self.owner.close()
