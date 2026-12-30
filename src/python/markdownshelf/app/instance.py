@@ -85,12 +85,12 @@ class LibraryInstance(QObject):
     # 返回所有者，成功激活已有窗口时返回 None。未就绪超时保留原有占用错误。
     @classmethod
     def start(cls, registry: LibraryRegistry, root: Path,
-              expected_uuid: str | None = None) -> "LibraryInstance | None":
+              expected_uuid: str | None = None, *, choose_primary=False) -> "LibraryInstance | None":
         info = Library.inspect(root).info
         if expected_uuid is not None and expected_uuid != info.library_uuid:
             raise IdentityConflict("registry.changed")
         try:
-            session = registry.open(info.root, expected_uuid=info.library_uuid)
+            session = registry.open(info.root, expected_uuid=info.library_uuid, choose_primary=choose_primary)
         except LibraryError as error:
             if error.code == "LibraryBusy" and request_owner(info.root, info.library_uuid, "activate"):
                 return None

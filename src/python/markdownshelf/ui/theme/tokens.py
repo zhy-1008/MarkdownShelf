@@ -35,8 +35,17 @@ METRICS = MappingProxyType(dict(
     xs=4, sm=8, gap=12, pad=16, section=24, gutter=40, radius=6, border=1,
     ring=2, shadowBlur=5, icon=18, control=36, pressDuration=90, fadeDuration=140,
     easing="OutCubic", leftWidth=232, rightWidth=312, bar=60, tabs=46,
+    hero=38, title=30, recentRow=86, welcomeWidth=530, brand=18,
     cardWidth=360, cardHeight=224, bookWidth=116, bookHeight=162, row=60,
 ))
+
+
+# 封面绘画使用固定纸张和油墨色；不随窗口换色而改变书籍身份。
+COVERS = (
+    ("#166660", "#FFFAEE"), ("#335789", "#FFFDF6"), ("#EAB779", "#67401E"),
+    ("#696096", "#FFF5EB"), ("#A64C42", "#FFF7E8"), ("#BDD4BE", "#1E5647"),
+    ("#284958", "#FFF9EF"), ("#DDAB98", "#562629"), ("#2D7088", "#FFFAEE"),
+)
 
 
 # 跨端共享的一代只读主题；所有值为标量，快照不持有控件。

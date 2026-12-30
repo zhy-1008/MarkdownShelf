@@ -28,6 +28,9 @@ class QtThemeAdapter:
             QMainWindow, QDialog, QMenu, QAbstractItemView, QStatusBar {{ background:{background}; }}
             QFrame[panel="side"], QWidget[panel="side"] {{ background:{surface}; }}
             QWidget[panel="page"] {{ background:{background}; }}
+            QLabel[role="hero"] {{ font-size:{hero}px; font-weight:{weight}; }}
+            QLabel[role="title"] {{ font-size:{title}px; font-weight:{weight}; }}
+            QLabel[role="brand"] {{ font-size:{brand}px; font-weight:{weight}; }}
             QLabel[role="heading"] {{ font-size:{heading}px; font-weight:{weight}; }}
             QLabel[role="subtitle"] {{ font-size:{body}px; font-weight:{weight}; }}
             QLabel[role="muted"], QStatusBar {{ font-size:{small}px; color:{muted}; }}
@@ -35,14 +38,15 @@ class QtThemeAdapter:
             QToolTip {{ background:{surface}; border:1px solid {line}; padding:{xs}px; }}
             QPushButton, QLineEdit, QComboBox, QToolButton {{
                 background:{background}; border:{border}px solid {line}; border-radius:{radius}px;
-                padding:{xs}px {sm}px; min-height:{lineHeight}px;
+                padding:{xs}px {sm}px;
             }}
+            QPushButton[kind="recent"] {{ background:transparent; border:0; border-top:1px solid {line}; border-radius:0; }}
             QPushButton[kind="primary"] {{ background:{accent}; border-color:{accent}; color:{onAccent}; }}
             QPushButton[kind="flat"], QPushButton[kind="nav"], QPushButton[kind="link"],
             QPushButton[kind="danger"] {{ background:transparent; border-color:transparent; }}
             QPushButton[kind="nav"] {{ text-align:left; padding-left:{gap}px; }}
             QPushButton[kind="link"] {{ color:{link}; }}
-            QPushButton[kind="chip"] {{ background:{chip}; color:{muted}; min-height:{nav}px; font-size:{small}px; }}
+            QPushButton[kind="chip"] {{ background:{chip}; color:{muted}; font-size:{small}px; }}
             QPushButton:hover, QToolButton:hover, QComboBox:hover {{ background:{hover}; color:{text}; }}
             QPushButton:checked, QPushButton[kind="nav"]:checked, QPushButton[kind="chip"]:checked {{
                 background:{selected}; color:{link}; font-weight:{weight};

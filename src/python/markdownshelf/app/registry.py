@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import tempfile
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +28,8 @@ class Entry:
     root: Path
     # 上次成功打开时读取的库名，仅供显示。
     display_name: str
+    # 最近成功开库的 UTC 毫秒，旧登记缺省为零。
+    opened_at: int = 0
 
 
 # 拒绝重复字段，避免两次读写之间静默丢失登记信息。
@@ -89,7 +92,10 @@ class LibraryRegistry:
             if self.portable is None or root.anchor or not root.parts:
                 raise ValueError("registry.path")
             root = self.portable / root
-        return Entry(key, root, name)
+        opened = row.get("opened_at", 0)
+        if type(opened) is not int or not 0 <= opened < 253402300800000:
+            raise ValueError("registry.opened_at")
+        return Entry(key, root, name, opened)
 
     # 读取版本化配置。无法识别的新版留在原位，损坏的旧配置独立保留。
     def _read(self) -> list[Entry]:
@@ -126,7 +132,8 @@ class LibraryRegistry:
             path = item.root
             if self.portable and path.is_relative_to(self.portable):
                 path = path.relative_to(self.portable)
-            rows.append(dict(uuid=item.library_uuid, root=str(path), display_name=item.display_name))
+            rows.append(dict(uuid=item.library_uuid, root=str(path), display_name=item.display_name,
+                             opened_at=item.opened_at))
         payload = json.dumps(dict(version=1, libraries=rows), ensure_ascii=False, indent=2)
         with tempfile.NamedTemporaryFile(dir=self.file.parent, delete=False) as stream:
             temp = Path(stream.name)
@@ -175,7 +182,7 @@ class LibraryRegistry:
             actual = session.info
             if actual.library_uuid != current.library_uuid:
                 raise IdentityConflict("registry.changed")
-            current = Entry(actual.library_uuid, actual.root, actual.display_name)
+            current = Entry(actual.library_uuid, actual.root, actual.display_name, time.time_ns() // 1_000_000)
             with self._locked() as entries:
                 self._check(entries, current, choose_primary)
                 self._publish([current] + [

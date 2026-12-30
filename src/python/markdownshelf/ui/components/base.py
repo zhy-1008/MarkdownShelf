@@ -69,6 +69,7 @@ class Button(QPushButton):
         super().__init__("" if compact else text.replace("&", "&&"))
         self.glyph = glyph
         self.setAccessibleName(text)
+        self.setMinimumHeight(M["lineHeight"] if kind == "chip" else M["control"])
         self.setProperty("kind", kind)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setIconSize(QSize(M["icon"], M["icon"]))
@@ -101,6 +102,7 @@ def field(name: str, value="") -> QLineEdit:
     edit = QLineEdit(value)
     edit.setAccessibleName(name)
     edit.setPlaceholderText(name)
+    edit.setMinimumHeight(M["control"])
     edit.setClearButtonEnabled(True)
     return edit
 
