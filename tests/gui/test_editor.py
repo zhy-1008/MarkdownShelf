@@ -70,6 +70,10 @@ def test_offline_ir_assets_and_theme(open_editor, qtbot, tmp_path, monkeypatch):
     assert evaluate(qtbot, view, "document.querySelector('#ir .vditor-ir h1').textContent.includes('离线编辑体验')")
     assert evaluate(qtbot, view, "document.querySelector('#ir strong').textContent") == "中文"
     assert evaluate(qtbot, view, "document.querySelector('#plain').textContent") == "Markdown 源码"
+    assert evaluate(qtbot, view, "document.querySelector('header').getAttribute('aria-label')") == "编辑模式"
+    assert evaluate(qtbot, view, "document.querySelector('#notice').textContent") == "仅供试用，关闭后不保存"
+    assert evaluate(qtbot, view, "VditorI18n.bold + VditorI18n.undo + VditorI18n.table") == "粗体撤销表格"
+    assert view.profile.httpAcceptLanguage() == "zh-CN"
     qtbot.waitUntil(lambda: evaluate(qtbot, view,
         "Array.from(document.images, i => i.naturalWidth).join(',')") == "72,72")
     movie = QMovie(str(ROOT / "src/sample.gif"))

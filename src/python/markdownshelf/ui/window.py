@@ -3,6 +3,7 @@ from PySide6.QtGui import QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from ..app.diagnostics import EventLogger
+from ..i18n import error_text
 from ..jobs import JobDispatcher, JobState, JobUpdate, Phase
 
 
@@ -83,16 +84,7 @@ class MainWindow(QMainWindow):
         if current:
             self.cancel_job.setEnabled(current.state in (JobState.QUEUED, JobState.RUNNING))
         if update.error:
-            reason = {
-                "InvalidInput": self.tr("输入无效"),
-                "LibraryBusy": self.tr("文档库正被占用"),
-                "RevisionConflict": self.tr("文档已被修改，请核对最新版本"),
-                "NotFound": self.tr("目标已不存在"),
-                "IoError": self.tr("无法读写文件"),
-                "UnsupportedFormat": self.tr("文档库格式不受支持"),
-                "SchemaTooNew": self.tr("文档库版本过新"),
-                "IntegrityFailed": self.tr("完整性校验失败"),
-            }.get(update.error.code, self.tr("请检查任务设置"))
+            reason = error_text(update.error.code)
             failure = self.tr("{}失败，{}。").format(update.ticket.scope, reason)
             if not current:
                 self.statusBar().showMessage(failure)

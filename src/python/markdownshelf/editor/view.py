@@ -7,6 +7,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QWidget
 
 from ..app.diagnostics import EventLogger
+from ..i18n import LOCALE
 from ..ui.theme import ThemeManager
 from .bridge import EditorBridge
 from .resources import ENTRY, GIF, SVG, LocalFiles, RequestFilter, resources
@@ -59,7 +60,7 @@ class EditorView(QWebEngineView):
         self.profile = QWebEngineProfile()
         page = EditorPage(self.profile, self)
         self.profile.setParent(self)
-        self.profile.setHttpAcceptLanguage("zh-CN")
+        self.profile.setHttpAcceptLanguage(LOCALE.replace("_", "-"))
         self._filter = RequestFilter(files, self.profile)
         self.profile.setUrlRequestInterceptor(self._filter)
         self._handler = LocalFiles(files, self.profile)

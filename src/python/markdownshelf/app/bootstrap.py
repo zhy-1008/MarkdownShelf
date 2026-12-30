@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QTimer, QTranslator
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 from _markdownshelf_core import LibraryError
 
@@ -10,6 +10,7 @@ from .instance import LibraryInstance
 from .registry import IdentityConflict, LibraryRegistry
 from .diagnostics import Event, EventLogger, new_operation_id
 from .log_files import LogResult, log_directory
+from ..i18n import error_text, install_language
 from ..ui.theme import ThemeManager
 from ..ui.window import MainWindow
 from ..jobs.search import maintain_index
@@ -37,11 +38,7 @@ def main() -> int:
         register_schemes()
     app = QApplication(sys.argv)
     app.setApplicationName("MarkdownShelf")
-    QLocale.setDefault(QLocale("zh_CN"))
-    translator = QTranslator(app)
-    translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    if translator.load("qtbase_zh_CN", translations):
-        app.installTranslator(translator)
+    install_language(app)
     op_id = new_operation_id()
     executable = Path(sys.executable).resolve()
     try:
@@ -82,12 +79,7 @@ def main() -> int:
             window.statusBar().showMessage(window.tr("文档库身份冲突，请确认主库位置。"))
         except (OSError, LibraryError, IndexError, ValueError) as error:
             failed = True
-            window.statusBar().showMessage({
-                "LibraryBusy": window.tr("文档库正被占用，请稍后再试。"),
-                "SchemaTooNew": window.tr("文档库版本过新，请使用兼容版本。"),
-                "UnsupportedFormat": window.tr("库格式不兼容，旧版库需要先进行保护升级。"),
-                "NotFound": window.tr("找不到文档库，请重新选择位置。"),
-            }.get(getattr(error, "code", ""), window.tr("无法打开文档库，请检查文件和配置目录权限。")))
+            window.statusBar().showMessage(error_text(getattr(error, "code", "IoError")) + "。")
     if probe:
         try:
             editor = EditorView(window, logger=window.logger, themes=themes)

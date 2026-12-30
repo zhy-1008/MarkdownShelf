@@ -2,8 +2,17 @@
 
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {validText, validPosition, accepts} = require("../src/protocol.js");
+const {validLanguage, validText, validPosition, accepts} = require("../src/protocol.js");
 const sample = require("../../../tests/contracts/editor.v1.json");
+
+// 与实际发布文件核对必填文案及版本，拒绝未知语言和空状态。
+test("语言注册表", () => {
+    const {errors, ...language} = require("../../python/markdownshelf/i18n/zh_CN.json");
+    assert.ok(validLanguage(language));
+    for (const change of [{locale: "../x"}, {schema_version: true}, {session: " "}, {extra: 1}]) {
+        assert.equal(validLanguage({...language, ...change}), false);
+    }
+});
 
 // 当前模拟状态已经接收一次编辑和一次刷新。
 const session = {...sample.identity, markdown: sample.markdown,

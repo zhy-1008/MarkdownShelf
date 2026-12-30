@@ -65,5 +65,14 @@ function accepts(command, session) {
     }
 }
 
+// 仅接受本地语言注册表第一个版本的完整中文资源。
+function validLanguage(value) {
+    const keys = ["ir", "source", "fallback", "composing", "rejected", "placeholder",
+        "session", "loading", "loadFailed", "toolbar"];
+    return exact(value, ["locale", "schema_version", ...keys])
+        && value.schema_version === 1 && value.locale === "zh_CN"
+        && keys.every(k => typeof value[k] === "string" && value[k].trim().length > 0);
+}
+
 // 浏览器与 Node 测试使用相同的校验实现。
-if (typeof module !== "undefined") module.exports = {validText, validPosition, accepts};
+if (typeof module !== "undefined") module.exports = {validLanguage, validText, validPosition, accepts};

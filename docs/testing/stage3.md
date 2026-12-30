@@ -20,3 +20,4 @@ git diff --cached --check
 | 功能 | 验收范围 | CTest | pytest | 教学与证据 |
 | --- | --- | ---: | ---: | --- |
 | P3.1 Design Tokens、ThemeManager 和基础组件 | T16 | 48 | 146 | [讲解](../development/P3.1_theme.md) · [验证](../testing/P3.1_theme.md) |
+| P3.2 Qt/Web 语言注册与简体中文资源 | T16、T18 | 48 | 148 | [讲解](../development/P3.2_language.md) · [验证](../testing/P3.2_language.md) |

@@ -31,7 +31,7 @@ async function start(bridge, config) {
     const {protocol_version, doc_uuid, editor_generation, language} = config;
     if (protocol_version !== 1 || !UUID_PATTERN.test(doc_uuid)
         || !Number.isSafeInteger(editor_generation) || editor_generation < 1
-        || language.schema_version !== 1 || language.locale !== "zh_CN") throw Error("editor.config");
+        || !validLanguage(language) || !window.VditorI18n) throw Error("editor.config");
     const session = {doc_uuid, editor_generation, edit_seq: 0, loaded: false,
         markdown: "", theme: 0, request: 0};
     const notice = document.getElementById("notice");
@@ -42,6 +42,9 @@ async function start(bridge, config) {
     let baseline = "";
     let composing = false;
     let confirmation = Promise.resolve(true);
+    document.documentElement.lang = language.locale.replace("_", "-");
+    document.querySelector("header").setAttribute("aria-label", language.toolbar);
+    notice.textContent = language.loading;
     rendered.textContent = language.ir;
     plain.textContent = language.source;
 
@@ -80,6 +83,8 @@ async function start(bridge, config) {
     const ir = await createEditor("ir", "ir", language, capture);
     const source = await createEditor("source", "sv", language, capture);
     const area = sourcePane.querySelector("textarea.vditor-sv");
+    area.setAttribute("aria-label", language.source);
+    irPane.setAttribute("aria-label", language.ir);
 
     // 仅在无损或只增加一个末尾换行的情况下进入 IR，特殊块保留原文并提示。
     function display(useSource) {
@@ -184,8 +189,17 @@ async function start(bridge, config) {
 new QWebChannel(qt.webChannelTransport, channel => {
     const bridge = channel.objects.editor;
     bridge.bootstrap(raw => {
-        start(bridge, JSON.parse(raw)).catch(() => {
-            document.getElementById("notice").textContent = "本地编辑器载入失败。";
-        });
+        let config;
+        // 信道数据尚未通过校验时只显示内置中文，避免显示原始异常。
+        function failed() {
+            document.getElementById("notice").textContent = validLanguage(config?.language)
+                ? config.language.loadFailed : "本地编辑器载入失败。";
+        }
+        try {
+            config = JSON.parse(raw);
+            start(bridge, config).catch(failed);
+        } catch {
+            failed();
+        }
     });
 });

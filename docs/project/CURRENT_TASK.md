@@ -6,7 +6,7 @@
 
 ## 当前功能与阶段
 
-阶段三已完成至 P3.1。[阶段三测试与教学进度](../testing/stage3.md)
+阶段三已完成至 P3.2。[阶段三测试与教学进度](../testing/stage3.md)
 
 阶段三所有界面遵循[天蓝书架设计稿](../uidesign/MarkdownShelf-UI-SkyBlue.pdf)，浅色第 1–45 页、深色第 46–90 页。以第 44–45、89–90 页统一颜色、文字、焦点及交互。业务边界与分期以 V4.0 为准。
 
@@ -15,6 +15,8 @@
 阶段一 P1.1 至 P1.7 已结束。P1.5 至 P1.7 按用户指示逐项直接提交，无需另等交付验收。[阶段一测试与教学汇总](../testing/stage1.md)
 
 ## 需求与测试
+
+P3.2 Qt/Web 语言注册与简体中文资源 · [讲解](../development/P3.2_language.md) · [验证](../testing/P3.2_language.md)
 
 P3.1 Design Tokens、ThemeManager 和基础组件 · [讲解](../development/P3.1_theme.md) · [验证](../testing/P3.1_theme.md)
 
@@ -161,6 +163,8 @@ P3.1 Design Tokens、ThemeManager 和基础组件 · [讲解](../development/P3.
 
 ## 已完成内容
 
+P3.2 Qt/Web 语言注册与简体中文资源。启动时先注册简体中文，再创建 Qt 窗口和编辑器。
+
 P3.1 Design Tokens、ThemeManager 和基础组件。Qt 和 Web 共享天蓝双主题，完整校验后发送只读快照。
 
 P2.11 后台按批准备影子槽，按文档及变更版本追补，核验后原子切换。取消或发布失败保留原槽，启动任务重新检查中断作业。
@@ -198,6 +202,8 @@ P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提
 P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m markdownshelf --editor-probe` 运行独立内存样机。验证 IR、纯源码、图片、主题、消息时序、字符偏移和资源隔离。默认入口保持原有应用壳，样机不持久化正文。
 
 ## 已执行测试
+
+P3.2 Debug、Release 各通过 48 项 CTest、148 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P3.2_language.md)
 
 P3.1 Debug、Release 各通过 48 项 CTest、146 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P3.1_theme.md)
 
@@ -239,4 +245,4 @@ P1.7 Debug 和 Release 各通过 26 项 CTest、88 项 pytest，含 8 项真实 
 
 ## 当前待处理事项与下一步
 
-下一功能 P3.2，本轮授权至 P3.5。
+下一功能 P3.3，本轮授权至 P3.5。

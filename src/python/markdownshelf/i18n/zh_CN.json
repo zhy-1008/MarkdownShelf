@@ -1,6 +1,21 @@
 {
   "schema_version": 1,
   "locale": "zh_CN",
+  "loading": "正在载入本地编辑器…",
+  "loadFailed": "本地编辑器载入失败，请检查安装文件。",
+  "toolbar": "编辑模式",
+  "errors": {
+    "InvalidInput": "输入无效，请检查名称、重复项或操作范围",
+    "LibraryBusy": "文档库正被占用，请稍后再试",
+    "NotFound": "目标已不存在，请重新选择位置",
+    "RevisionConflict": "内容已被修改，请核对最新版本",
+    "IoError": "无法读写文件，请检查目录权限",
+    "UnsupportedFormat": "库格式不兼容，旧版库需要先进行保护升级",
+    "SchemaTooNew": "文档库版本过新，请使用兼容版本",
+    "IntegrityFailed": "完整性校验失败，请检查库文件",
+    "Cancelled": "操作已取消",
+    "default": "操作失败，请检查设置后重试"
+  },
   "ir": "即时渲染",
   "source": "Markdown 源码",
   "fallback": "为保留原文，已使用源码模式。",

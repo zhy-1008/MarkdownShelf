@@ -1,5 +1,5 @@
 import json
-from pathlib import Path
+from ..i18n import web_language
 from uuid import UUID
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -100,8 +100,7 @@ class EditorBridge(QObject):
         self._identity = {
             "protocol_version": 1, "doc_uuid": str(doc_uuid), "editor_generation": generation,
         }
-        locale = Path(__file__).parents[1] / "i18n/zh_CN.json"
-        self._config = json.dumps({**self._identity, "language": json.loads(locale.read_text("utf-8"))})
+        self._config = json.dumps({**self._identity, "language": web_language()})
         self.ready = self._closed = False
         self.markdown = markdown
         self.edit_seq = self._request = 0
