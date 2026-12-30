@@ -15,6 +15,8 @@ from ..jobs import JobState, QueueFull
 from ..models.shelf import Scope, ShelfModel
 from ..ui.components.base import Dialog, field, label, menu
 from ..ui.pages.shelf import Shelf
+from ..ui.components.forms import ask_name, confirm
+from .tags import TagController
 from ..ui.theme.tokens import METRICS as M
 
 
@@ -27,31 +29,6 @@ def taxonomy_rows(service):
         cursor = page.cursor
         if cursor is None:
             return service.list_categories(), tags, page.content_epoch
-
-
-# 创建、重命名共用文本表单，取消时返回空值。
-def ask_name(parent, title, caption, current=""):
-    dialog = Dialog(parent, title, title)
-    edit = field(caption, current)
-    dialog.body.addWidget(edit)
-    dialog.confirm.setEnabled(bool(current.strip()))
-    edit.textChanged.connect(lambda text: dialog.confirm.setEnabled(bool(text.strip())))
-    edit.selectAll()
-    edit.setFocus()
-    accepted = dialog.exec()
-    dialog.deleteLater()
-    return edit.text() if accepted else None
-
-
-# 危险操作明确列出影响范围并将取消设为默认。
-def confirm(parent, title, message, action):
-    dialog = Dialog(parent, title, action, danger=True)
-    description = label(message)
-    description.setWordWrap(True)
-    dialog.body.addWidget(description)
-    accepted = dialog.exec()
-    dialog.deleteLater()
-    return bool(accepted)
 
 
 # 窗口独占书架控制器，所有异步回调在主线程按票据和查询代次交付。
@@ -104,6 +81,8 @@ class ShelfController(QObject):
     widths: list
     # 关闭后忽略任何结果。
     closed: bool
+    # 标签管理页和写入命令由专用控制器持有。
+    tag_manager: TagController
     # 底部显示文档数。
     count: object
 
@@ -129,7 +108,7 @@ class ShelfController(QObject):
         window.closing.connect(self.close)
         page.nav.chosen.connect(self.navigate)
         page.nav.tree.command.connect(self.category)
-        page.home.connect(lambda: self.navigate(Scope()))
+        page.home.connect(self.home)
         page.history[0].clicked.connect(lambda: self.go(-1))
         page.history[1].clicked.connect(lambda: self.go(1))
         page.view.selectionModel().selectionChanged.connect(self.selection)
@@ -143,8 +122,9 @@ class ShelfController(QObject):
         page.sort_requested.connect(self.sort)
         QShortcut("Ctrl+N", page, activated=self.create)
         QShortcut("Ctrl+\\", page, activated=lambda: page.toggle(0))
-        QShortcut("Ctrl+Shift+E", page, activated=lambda: self.navigate(Scope()))
+        QShortcut("Ctrl+Shift+E", page, activated=self.home)
         self._restore()
+        self.tag_manager = TagController(self)
         self.refresh_navigation()
 
     # 状态只接受有界尺寸、枚举及有效实体，配置损坏不影响业务内容。
@@ -226,7 +206,7 @@ class ShelfController(QObject):
             failed(update.error)
 
     # 按导航序号拒绝旧分类或旧计数，重新查询时清理不存在的实体。
-    def refresh_navigation(self):
+    def refresh_navigation(self, failed=None):
         self.nav_generation += 1
         number, service = self.nav_generation, self.taxonomy
 
@@ -246,14 +226,22 @@ class ShelfController(QObject):
                     self.scope = self.valid_scope(Scope(kind, key))
                 self.history = [self.scope]
             self.history = [self.valid_scope(s) for s in self.history]
-            self.navigate(self.valid_scope(self.scope), remember=False)
+            self.scope = self.valid_scope(self.scope)
+            if self.page.pages.currentWidget() == self.page.inner:
+                self.navigate(self.scope, remember=False)
+            else:
+                self.page.nav.select(None)
 
         # 快速连续变更可能使标签翻页游标失效，只重试最新的导航请求。
-        def failed(error):
-            if number == self.nav_generation and error and error.message_key == "tag.stale_cursor":
-                self.refresh_navigation()
+        def unavailable(error):
+            if number != self.nav_generation:
+                return
+            if error and error.message_key == "tag.stale_cursor":
+                self.refresh_navigation(failed)
+            elif failed:
+                failed(error)
 
-        self.submit(self.tr("加载导航"), lambda: taxonomy_rows(service), accept, failed=failed)
+        self.submit(self.tr("加载导航"), lambda: taxonomy_rows(service), accept, failed=unavailable)
 
     # 虚拟范围无实体键，真实范围必须来自当前库已加载的行。
     def valid_scope(self, scope):
@@ -262,6 +250,10 @@ class ShelfController(QObject):
         if scope in self.page.nav.buttons:
             return scope
         return Scope()
+
+    # 从独立页返回时保留来源范围；已在书架时点击主页回到全部文档。
+    def home(self):
+        self.navigate(self.scope if self.page.pages.currentWidget() != self.page.inner else Scope())
 
     # 按当前窗口内的浏览历史后退或前进。
     def go(self, delta):
@@ -274,6 +266,7 @@ class ShelfController(QObject):
     def navigate(self, scope, remember=True):
         if remember:
             self.initial = {}
+        self.count.show()
         self.page.pages.setCurrentWidget(self.page.inner)
         self.page.switches[1].setEnabled(True)
         if remember and (not self.history or self.history[self.position] != scope):

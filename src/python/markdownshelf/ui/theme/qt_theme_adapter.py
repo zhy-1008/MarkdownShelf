@@ -27,6 +27,8 @@ class QtThemeAdapter:
             QWidget {{ color:{text}; selection-background-color:{selected}; selection-color:{text}; }}
             QMainWindow, QDialog, QMenu, QAbstractItemView, QStatusBar {{ background:{background}; }}
             QFrame[panel="side"], QWidget[panel="side"] {{ background:{surface}; }}
+            QFrame[panel="tagRow"] {{ background:{background}; border:0; border-bottom:1px solid {line}; }}
+            QPushButton[align="left"] {{ text-align:left; }}
             QFrame[panel="group"] {{ border-top:1px solid {line}; }}
             QWidget[panel="page"] {{ background:{background}; }}
             QLabel[role="hero"] {{ font-size:{hero}px; font-weight:{weight}; }}

@@ -53,6 +53,20 @@ def test_name_keys(services):
     assert tags.list_tags().content_epoch == before.content_epoch
 
 
+# 用户核对预览期间新增关联时，原版本不得删除未确认的关系。
+def test_stale_tag_deletion(services):
+    tags, docs, db = services
+    tag = tags.create_tag("核对")
+    preview = tags.preview_delete_tag(tag.uuid)
+    document = docs.create("新增关联", tag_uuids=[tag.uuid])
+    with pytest.raises(core.LibraryError) as stale:
+        tags.delete_tag(tag.uuid, expected_epoch=preview.content_epoch)
+    assert {k: getattr(stale.value, k) for k in SAMPLE["stale_delete"]} == SAMPLE["stale_delete"]
+    assert docs.get(document.uuid).tags[0].uuid == tag.uuid
+    current = tags.preview_delete_tag(tag.uuid)
+    assert tags.delete_tag(tag.uuid, current.content_epoch).active_documents == 1
+
+
 # 列表页包括空标签，只统计活跃文档，查询游标不能跨用途或版本复用。
 def test_tag_pages(services):
     tags, docs, _ = services

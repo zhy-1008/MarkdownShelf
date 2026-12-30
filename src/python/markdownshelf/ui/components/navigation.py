@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 from ...models.shelf import Scope
 from ..theme.tokens import METRICS as M
@@ -115,7 +115,7 @@ class Navigation(QFrame):
         layout.addWidget(self.tree, 3)
         self.manage_button = Button(self.tr("管理标签"), "link")
         self.manage_button.clicked.connect(self.manage)
-        self.manage_button.setEnabled(False)
+        self.manage_button.setCheckable(True)
         layout.addWidget(self._header(self.tr("标签"), self.manage_button))
         self.tags = QScrollArea()
         self.tags.setWidgetResizable(True)
@@ -167,17 +167,26 @@ class Navigation(QFrame):
         for tag in tags:
             button = self._entry(Scope("tag", tag.uuid), tag.name, "tag")
             button.setToolTip(tag.name)
-            button.setText(button.fontMetrics().elidedText(
-                button.text(), Qt.TextElideMode.ElideRight, M["bookWidth"]) + f"    {tag.active_documents}")
+            button.setAccessibleName(self.tr("{}，{} 篇关联文档").format(tag.name, tag.active_documents))
+            count = label(str(tag.active_documents), "muted")
+            count.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            line = QHBoxLayout(button)
+            line.setContentsMargins(0, 0, M["gap"], 0)
+            line.addStretch()
+            line.addWidget(count)
+            limit = M["leftWidth"] - 2 * M["gutter"] - M["section"] - count.sizeHint().width()
+            title = button.fontMetrics().elidedText(tag.name, Qt.TextElideMode.ElideRight, limit)
+            button.setText(title.replace("&", "&&"))
             rows.layout().addWidget(button)
         rows.layout().addStretch()
         self.tags.setWidget(rows)
 
     # 当前导航状态仅由控制器确认；切换虚拟范围清除树的旧选中。
     def select(self, scope):
+        self.manage_button.setChecked(scope is None)
         for key, button in self.buttons.items():
             button.setChecked(key == scope)
-        node = self.nodes.get(scope.uuid) if scope.kind == "category" else None
+        node = self.nodes.get(scope.uuid) if scope and scope.kind == "category" else None
         self.tree.setCurrentItem(node)
         if node:
             self.tree.scrollToItem(node)

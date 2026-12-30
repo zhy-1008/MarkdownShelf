@@ -58,7 +58,8 @@ void bind_taxonomy(py::module_ &module) {
         .def("rename_tag", &Taxonomy::rename_tag, py::arg("uuid"), py::arg("new_name").noconvert(),
              Release())
         .def("preview_delete_tag", &Taxonomy::preview_delete_tag, py::arg("uuid"), Release())
-        .def("delete_tag", &Taxonomy::delete_tag, py::arg("uuid"), Release())
+        .def("delete_tag", &Taxonomy::delete_tag, py::arg("uuid"),
+             py::arg("expected_epoch") = py::none(), Release())
         .def("preview_merge_tags", &Taxonomy::preview_merge_tags, py::arg("source_uuid"),
              py::arg("target_uuid"), Release())
         .def("merge_tags", &Taxonomy::merge_tags, py::arg("source_uuid"), py::arg("target_uuid"),

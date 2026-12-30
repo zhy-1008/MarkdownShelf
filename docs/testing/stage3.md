@@ -23,3 +23,4 @@ git diff --cached --check
 | P3.2 Qt/Web 语言注册与简体中文资源 | T16、T18 | 48 | 148 | [讲解](../development/P3.2_language.md) · [验证](../testing/P3.2_language.md) |
 | P3.3 欢迎页与多库窗口导航 | T01 | 48 | 152 | [讲解](../development/P3.3_welcome.md) · [验证](../testing/P3.3_welcome.md) |
 | P3.4 网格/列表书架与侧栏导航 | T02 | 48 | 157 | [讲解](../development/P3.4_shelf.md) · [验证](../testing/P3.4_shelf.md) |
+| P3.5 独立标签管理页 | T15 | 49 | 166 | [讲解](../development/P3.5_tags.md) · [验证](../testing/P3.5_tags.md) |

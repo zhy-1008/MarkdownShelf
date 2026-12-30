@@ -186,10 +186,11 @@ TagMutationResult Taxonomy::preview_delete_tag(std::string uuid) {
 }
 
 // 标签级联仅作用于联接表，依据删除前的文档集重算剩余标签。
-TagMutationResult Taxonomy::delete_tag(std::string uuid) {
+TagMutationResult Taxonomy::delete_tag(std::string uuid, std::optional<Id> expected_epoch) {
     return detail::transact(session_, true,
-                            // 在当前事务重新取得计数，避免依赖已过时的预览。
+                            // 在写事务内先检查确认过的版本，再读取真实计数并删除。
                             [&](Connection &db) {
+                                detail::check_epoch(db, expected_epoch);
                                 auto id = detail::entity_id(db, uuid, false);
                                 auto ids = references(db, id);
                                 auto result = impact(db, id, uuid);

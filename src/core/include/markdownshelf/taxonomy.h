@@ -86,8 +86,8 @@ class Taxonomy {
     TagSummary rename_tag(std::string uuid, std::string new_name);
     // 只读预览待移除的关系数，不改变结果版本。
     TagMutationResult preview_delete_tag(std::string uuid);
-    // 删除定义和包括回收站在内的全部关联，保留文档及其他标签。
-    TagMutationResult delete_tag(std::string uuid);
+    // 删除定义和全部关联，保留文档与其他标签。传入预览版本时拒绝已变化的范围。
+    TagMutationResult delete_tag(std::string uuid, std::optional<std::int64_t> expected_epoch = {});
     // 只读预览不同现存标签的合并，返回来源文档数、预计增删条数及当前版本。
     TagMutationResult preview_merge_tags(std::string source_uuid, std::string target_uuid);
     // 将全部来源关联并入目标，保留目标身份。可校验预览版本，失效或写失败时整体回滚。

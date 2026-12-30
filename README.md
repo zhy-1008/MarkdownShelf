@@ -57,6 +57,10 @@ python -m pytest tests/gui
 
 默认启动尝试重开最近库。可用 `python -m markdownshelf --library "E:\笔记库"` 指定已有库。同库请求激活已有窗口，异库分别启动进程。无路径的冒烟测试和编辑器样机不读取登记。[库登记](docs/development/P2.1_library_registry.md) · [跨实例协调](docs/development/P2.2_library_instance.md)
 
+使用 `python -m markdownshelf --welcome` 直接进入欢迎页，可创建、选择或重开文档库。在书架上用左栏浏览分类、收藏和最近阅读，右键分类可新建子分类、改名或删除。双击文档或按 Enter 打开只读正文。通过左栏「管理标签」创建、重命名、合并或删除标签，点击名称或篇数查看关联文档。正式编辑保存和文档标签选择器在后续功能接入。
+
+[阶段三测试与教学进度](docs/testing/stage3.md) · [阶段三天蓝界面设计稿](docs/uidesign/MarkdownShelf-UI-SkyBlue.pdf)
+
 窗口内后台任务由 `JobDispatcher` 统一调度。用 `python -m pytest tests/gui/test_jobs.py -q -s` 检查心跳、取消与提交顺序。[调度协议](docs/development/P1.6_job_dispatcher.md) · [验证记录](docs/testing/P1.6_job_dispatcher.md)
 
 ## 本地编辑器样机

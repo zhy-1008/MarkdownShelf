@@ -25,6 +25,20 @@ TEST_F(ContentTest, PreservesTagDisplayAndRejectsEquivalentNames) {
     EXPECT_EQ(2u, taxonomy.list_tags().items.size());
 }
 
+// 删除确认只覆盖用户看到的版本，预览后新增的关联必须重新确认。
+TEST_F(ContentTest, RejectsStaleTagDeletionPreview) {
+    Taxonomy tags(*session_);
+    Document docs(*session_);
+    const auto key = tags.create_tag("待删除").uuid;
+    const auto before = tags.preview_delete_tag(key);
+    const auto document = docs.create("后来关联的文档", {}, {key});
+    EXPECT_THROW(tags.delete_tag(key, before.content_epoch), LibraryError);
+    ASSERT_EQ(1u, docs.get(document.uuid).tags.size());
+    const auto current = tags.preview_delete_tag(key);
+    EXPECT_EQ(1, tags.delete_tag(key, current.content_epoch).removed_links);
+    EXPECT_TRUE(docs.get(document.uuid).tags.empty());
+}
+
 // 级联清理覆盖回收站，迟发的写入错误必须恢复定义、引用、文档及版本。
 TEST_F(ContentTest, RollsBackTagReferencesAndKeepsDocuments) {
     Taxonomy taxonomy(*session_);
