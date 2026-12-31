@@ -27,6 +27,13 @@ class QtThemeAdapter:
             QWidget {{ color:{text}; selection-background-color:{selected}; selection-color:{text}; }}
             QMainWindow, QDialog, QMenu, QAbstractItemView, QStatusBar {{ background:{background}; }}
             QFrame[panel="side"], QWidget[panel="side"] {{ background:{surface}; }}
+            QTabBar::tab {{
+                background:{surface}; color:{muted}; border-right:1px solid {line};
+                padding:{sm}px {gap}px; min-height:{lineHeight}px; max-width:{leftWidth}px;
+            }}
+            QTabBar::tab:hover {{ background:{hover}; }}
+            QTabBar::tab:selected {{ background:{background}; color:{link}; font-weight:{weight}; border-top:{ring}px solid {focus}; }}
+            QTabBar:focus {{ border:1px solid {focus}; }}
             QFrame[panel="selection"] {{ background:{selected}; border-radius:{radius}px; }}
             QFrame[panel="tagRow"] {{ background:{background}; border:0; border-bottom:1px solid {line}; }}
             QPushButton[align="left"] {{ text-align:left; }}

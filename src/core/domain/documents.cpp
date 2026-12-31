@@ -299,6 +299,30 @@ DocumentDetail Document::get(std::string uuid) {
                             [&](db::Connection &db) { return read_detail(db, uuid); });
 }
 
+// 在同一个读快照中复用准备语句，后台恢复页签时无需载入所有大文档。
+std::vector<DocumentSummary> Document::summaries(std::vector<std::string> uuids) {
+    return detail::transact(session_, false,
+                            // 仅使用本库可见的文档，不对已失效标签执行阅读操作。
+                            [&](db::Connection &db) {
+                                auto row = db.prepare(detail::columns + detail::source +
+                                                      " WHERE d.uuid=? AND d.deleted_at IS NULL");
+                                std::vector<DocumentSummary> items;
+                                std::set<std::string> seen;
+                                for (const auto &uuid : uuids) {
+                                    detail::check_uuid(uuid);
+                                    if (!seen.insert(uuid).second) {
+                                        continue;
+                                    }
+                                    row.bind_text(1, uuid);
+                                    if (row.step()) {
+                                        items.push_back(detail::summary(db, row));
+                                    }
+                                    row.reset();
+                                }
+                                return items;
+                            });
+}
+
 // 锁内取时钟，重复毫秒内的激活不产生额外失效，也不重写全文投影。
 ReadResult Document::mark_read(std::string uuid) {
     detail::check_uuid(uuid);

@@ -111,6 +111,58 @@ void LibrarySettings::set_shelf_state(std::string state) {
         });
 }
 
+// 工作区为可选的独立布局数据；现有库首次读取不需要更改表结构。
+std::string LibrarySettings::get_workspace_state() {
+    return detail::transact(
+        session_, false,
+        // 仅在工作区已保存时读取，未知版本不能用空值覆盖。
+        [](db::Connection &db) {
+            auto exists = db.prepare(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workspace_state'");
+            if (!exists.step()) {
+                return std::string("{}");
+            }
+            auto row = db.prepare("SELECT state FROM workspace_state WHERE singleton=1 AND "
+                                  "version=1 AND json_extract(state,'$.version')=1");
+            if (!row.step()) {
+                throw LibraryError(LibraryErrorCode::unsupported_format, "workspace.version");
+            }
+            return row.column_text(0).value();
+        });
+}
+
+// 布局按自身版本管理，首次发布时建表，写入或版本校验失败均回滚。
+void LibrarySettings::set_workspace_state(std::string state) {
+    if (state.size() > 4 * 1024 * 1024) {
+        throw LibraryError(LibraryErrorCode::invalid_input, "workspace.size");
+    }
+    detail::transact(
+        session_, true,
+        // 只接受对象、版本和有序标签数组，禁止覆盖未来版本的布局。
+        [&](db::Connection &db) {
+            auto check = db.prepare(
+                "SELECT CASE WHEN json_valid(?1) THEN json_type(?1,'$.version')='integer' "
+                "AND json_extract(?1,'$.version')=1 AND json_type(?1,'$.tabs')='array' ELSE 0 END");
+            check.bind_text(1, state);
+            if (!check.step() || check.column_int64(0) != 1) {
+                throw LibraryError(LibraryErrorCode::invalid_input, "workspace.invalid");
+            }
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS workspace_state (singleton INTEGER PRIMARY KEY "
+                "CHECK(singleton=1), "
+                "version INTEGER NOT NULL, state TEXT NOT NULL CHECK(json_valid(state))) STRICT");
+            auto write =
+                db.prepare("INSERT INTO workspace_state VALUES(1,1,?1) ON CONFLICT(singleton) "
+                           "DO UPDATE SET state=excluded.state WHERE version=1 AND "
+                           "json_extract(state,'$.version')=1 RETURNING singleton");
+            write.bind_text(1, state);
+            if (!write.step()) {
+                throw LibraryError(LibraryErrorCode::unsupported_format, "workspace.version");
+            }
+            return write.step();
+        });
+}
+
 // 读操作不物化继承值，后续库默认修改仍对该分类生效。
 SortSpec LibrarySettings::get_shelf_sort(std::optional<std::string> category_uuid) {
     return detail::transact(

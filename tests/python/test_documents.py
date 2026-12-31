@@ -336,3 +336,30 @@ def test_favorites_reject_invalid_batch(opened):
     assert not docs.get(a).favorite and docs.list().content_epoch == before
     db.execute("UPDATE documents SET deleted_at=NULL WHERE uuid=?", (b,))
     assert [d.uuid for d in docs.list(core.ListQuery("favorites")).items] == [b]
+
+
+# 工作区独立版本、失败回滚及可选表兼容性，回收站状态仅在隔离夹具模拟。
+def test_workspace_contract(tmp_path):
+    root = core.Library.create(tmp_path, "工作区").root
+    session = core.Library.open(root, core.LibraryLease.acquire(root))
+    try:
+        settings = core.LibrarySettings(session)
+        docs = core.Document(session)
+        sample = (Path(__file__).parents[1] / "contracts/workspace.v1.json").read_text("utf-8")
+        assert settings.get_workspace_state() == "{}"
+        a, b = docs.create("同名"), docs.create("同名")
+        settings.set_workspace_state(sample)
+        assert settings.get_workspace_state() == sample and settings.get_shelf_state() == "{}"
+        for bad in ("{}", "{", '{"version":2,"tabs":[]}', '{"version":1,"tabs":false}'):
+            with pytest.raises(core.LibraryError):
+                settings.set_workspace_state(bad)
+        with closing(sqlite3.connect(root / "library.db", isolation_level=None)) as db:
+            db.execute("UPDATE documents SET deleted_at=1 WHERE uuid=?", (b.uuid,))
+            db.execute("CREATE TRIGGER stop BEFORE UPDATE ON workspace_state BEGIN SELECT raise(ABORT,'fail'); END")
+            with pytest.raises(core.LibraryError):
+                settings.set_workspace_state('{"version":1,"tabs":[]}')
+        assert settings.get_workspace_state() == sample
+        assert [doc.uuid for doc in docs.summaries([b.uuid, a.uuid, a.uuid, str(uuid4())])] == [a.uuid]
+        assert docs.get(a.uuid).last_read_at is None
+    finally:
+        session.close()

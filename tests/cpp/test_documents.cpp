@@ -9,6 +9,27 @@
 
 namespace markdownshelf::tests {
 
+// 会话布局不参与检索版本；旧库无布局时可读，未来版本禁止改写。
+TEST_F(ContentTest, KeepsWorkspaceSeparateFromDocuments) {
+    LibrarySettings settings(*session_);
+    Document docs(*session_);
+    auto a = docs.create("甲");
+    auto b = docs.create("乙");
+    auto epoch = docs.list().content_epoch;
+    EXPECT_EQ("{}", settings.get_workspace_state());
+    const std::string value = R"({"version":1,"tabs":[]})";
+    settings.set_workspace_state(value);
+    EXPECT_EQ(value, settings.get_workspace_state());
+    EXPECT_EQ(epoch, docs.list().content_epoch);
+    auto items = docs.summaries({b.uuid, platform::new_uuid(), a.uuid, b.uuid});
+    ASSERT_EQ(2u, items.size());
+    EXPECT_EQ(b.uuid, items.front().uuid);
+    EXPECT_FALSE(items.front().last_read_at);
+    inject("UPDATE workspace_state SET version=2");
+    EXPECT_THROW(settings.get_workspace_state(), LibraryError);
+    EXPECT_THROW(settings.set_workspace_state(value), LibraryError);
+}
+
 // 正文规范化、元数据标题独立、冲突回滚和主动关闭后的调用守卫。
 TEST_F(ContentTest, SavesOnlyExpectedRevision) {
     Document documents(*session_);

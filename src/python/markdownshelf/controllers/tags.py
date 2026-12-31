@@ -46,6 +46,9 @@ class TagController(QObject):
 
     # 打开时清除侧栏的虚拟选中，禁用与本页无关的属性开关。
     def show(self):
+        if not self.shelf.workspace.leave():
+            return
+        self.shelf.workspace.intent += 1
         shell = self.shelf.page
         shell.pages.setCurrentWidget(self.page)
         shell.switches[1].setEnabled(False)

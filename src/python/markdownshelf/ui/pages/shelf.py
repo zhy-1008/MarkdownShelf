@@ -50,9 +50,13 @@ class Details(QScrollArea):
     # 显式设置收藏的目标状态。
     favorite = Signal(str, bool)
 
+    # 编辑区已展示文档，无需重复提供打开按钮。
+    editing: bool
+
     # 内容高度不足时允许滚动。
-    def __init__(self):
+    def __init__(self, editing=False):
         super().__init__()
+        self.editing = editing
         self.setMinimumWidth(M["leftWidth"])
         self.setWidgetResizable(True)
         self.show_item(None)
@@ -80,9 +84,10 @@ class Details(QScrollArea):
             title = label(item.title, "subtitle")
             title.setWordWrap(True)
             layout.addWidget(title, alignment=center)
-            read = Button(self.tr("打开文档"), "primary", "document")
-            read.clicked.connect(lambda: self.opened.emit(item.uuid))
-            layout.addWidget(read, alignment=center)
+            if not self.editing:
+                read = Button(self.tr("打开文档"), "primary", "document")
+                read.clicked.connect(lambda: self.opened.emit(item.uuid))
+                layout.addWidget(read, alignment=center)
             for name, value in (
                 (self.tr("分类"), item.category.name if item.category else self.tr("未分类")),
                 (self.tr("最近修改"), local_time(item.modified_at)),
@@ -168,6 +173,10 @@ class Shelf(QWidget):
     sort: tuple
     # 前进与后退导航。
     history: list
+    # 当前编辑器专用的属性栏，书架属性与其分别保持可见状态。
+    editor_details = None
+    # 只有页面栈展示编辑器时切换编辑器的右栏。
+    editor_page = None
     # 独立栏开关。
     switches: list
     # 由核心字段映射到菜单名称。
@@ -341,5 +350,6 @@ class Shelf(QWidget):
 
     # 独立切换左右栏，Qt 分隔器保留隐藏前的宽度。
     def toggle(self, index):
-        pane = (self.nav, self.details)[index]
+        detail = self.editor_details if self.pages.currentWidget() == self.editor_page else self.details
+        pane = (self.nav, detail)[index]
         pane.setVisible(pane.isHidden())

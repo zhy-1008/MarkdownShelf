@@ -1,8 +1,12 @@
+import json
+import sqlite3
+from contextlib import closing
 from uuid import uuid4
 
 import pytest
+from shiboken6 import isValid
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QComboBox, QPlainTextEdit
+from PySide6.QtWidgets import QApplication, QComboBox
 
 from _markdownshelf_core import Search, Document, EditToken, Library, LibraryLease, Taxonomy
 from markdownshelf.app.bootstrap import create_window
@@ -11,6 +15,7 @@ from markdownshelf.controllers.shelf import ShelfController
 from markdownshelf.models.shelf import Scope
 from markdownshelf.ui.components.base import Button
 from markdownshelf.ui.components.documents import cover_key
+from markdownshelf.ui.components.tag_picker import TagLink, TagPicker
 from markdownshelf.ui.pages.search import lines
 from markdownshelf.ui.theme import ThemeManager
 
@@ -26,6 +31,7 @@ def desktop(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     root = Library.create(tmp_path, "技术笔记库").root
     windows = []
+    monkeypatch.setattr("markdownshelf.controllers.workspace.confirm", lambda *args: True)
 
     # 可在同一用例里重开库，所有窗口拥有各自的状态、队列和配置订阅。
     def open_shelf(seed=False):
@@ -55,7 +61,8 @@ def desktop(qtbot, tmp_path, monkeypatch):
         yield open_shelf
     finally:
         for window, session in windows:
-            window.close()
+            if isValid(window):
+                window.close()
             session.close()
 
 
@@ -82,9 +89,10 @@ def test_views_and_selection(desktop, qtbot):
     view.setCurrentIndex(s.model.index(index))
     qtbot.keyClick(view, Qt.Key.Key_Return)
     settle(qtbot, s)
-    reader = s.window.findChild(QPlainTextEdit)
-    assert reader.isReadOnly() and reader.toPlainText() == "**分配内存**"
-    reader.parentWidget().close()
+    reader = s.workspace.tabs[item.uuid].view
+    qtbot.waitUntil(lambda: reader.bridge.loaded, timeout=15000)
+    assert reader.bridge.markdown == "**分配内存**" and not reader.bridge.dirty
+    s.workspace.remove([item.uuid])
     s.navigate(Scope("recent"))
     settle(qtbot, s)
     assert [r.uuid for r in s.model.items] == [item.uuid]
@@ -249,7 +257,6 @@ def test_select_all_filtered(desktop, qtbot):
 
 # 通过真实表单移动和增删，移动后原分类、标签关系和选择栏同步刷新。
 def test_batch_commands(desktop, qtbot):
-    from markdownshelf.ui.components.tag_picker import TagPicker
     s, _ = desktop(True)
     target = next(c.uuid for c in s.categories.values() if c.name == "空分类")
     tag = next(iter(s.tags))
@@ -389,3 +396,116 @@ def test_global_cursor(desktop, qtbot):
     search.page.more.click()
     qtbot.waitUntil(lambda: search.ticket is None)
     assert len(search.model.items) == 34 and not search.model.cursor
+
+
+# 等到活动页的 WebChannel 和主题都完成，避免把仅创建窗口当作可编辑。
+def editor(qtbot, shelf, key):
+    shelf.open_document(key)
+    settle(qtbot, shelf)
+    workspace = shelf.workspace
+    assert workspace.current == key
+    view = workspace.tabs[key].view
+    qtbot.waitUntil(lambda: view.bridge.loaded and bool(view.bridge.theme_applied), timeout=15000)
+    return view
+
+
+# 仅用于真实 WebEngine 测试，等待脚本与异步桥接分别完成。
+def script(qtbot, view, expression):
+    result = []
+    view.page().runJavaScript(expression, result.append)
+    qtbot.waitUntil(lambda: bool(result))
+    return result[0]
+
+
+# 两篇同名文档不能复用同一页；脏页跨书架、属性标签、关闭取消和主题变化保持内存。
+def test_workspace_dirty(desktop, qtbot, monkeypatch):
+    s, session = desktop(True)
+    ws = s.workspace
+    doc = next(item for item in s.model.items if item.tags)
+    other = s.docs.create(doc.title)
+    view = editor(qtbot, s, doc.uuid)
+    script(qtbot, view, "document.getElementById('plain').click()")
+    qtbot.waitUntil(lambda: view.bridge.mode == "source")
+    script(qtbot, view, """
+        const area = document.querySelector("#source textarea");
+        area.focus(); area.select();
+        document.execCommand("insertText", false, "只在内存📚");
+    """)
+    qtbot.waitUntil(lambda: view.bridge.dirty)
+    second = editor(qtbot, s, other.uuid)
+    assert second != view and len(ws.tabs) == 2
+    assert "未保存" in ws.page.tabs.accessibleTabName(0)
+    assert "未保存" not in ws.page.tabs.accessibleTabName(1)
+    s.page.view.themes.toggle()
+    ws.cycle(-1)
+    settle(qtbot, s)
+    assert ws.current == doc.uuid and ws.tabs[doc.uuid].view == view
+    s.page.switches[1].click()
+    ws.page.details.findChild(TagLink).click()
+    settle(qtbot, s)
+    assert s.scope.tags == (doc.tags[0].uuid,) and not ws.active()
+    assert editor(qtbot, s, doc.uuid) == view
+    assert view.bridge.markdown == "只在内存📚" and s.docs.get(doc.uuid).body_md == "**分配内存**"
+    assert ws.page.tabs.count() == 2
+    with monkeypatch.context() as patch:
+        patch.setattr("markdownshelf.controllers.workspace.confirm", lambda *args: False)
+        ws.remove(list(ws.tabs))
+        assert len(ws.tabs) == 2 and not s.window.close()
+    ws.remove([doc.uuid])
+    assert ws.current == other.uuid and len(ws.tabs) == 1
+    ws.remove([other.uuid])
+    settle(qtbot, s)
+    assert not ws.active() and not ws.tabs
+
+
+# 正常退出只保存身份和布局。恢复原顺序及当前选区，跳过已回收文档并延迟后台加载。
+def test_workspace_reopen(desktop, qtbot):
+    s, session = desktop(True)
+    keys = [row.uuid for row in s.model.items]
+    key = keys[-1]
+    s.docs.save(key, s.docs.get(key).revision, "笔记📚模板\n" * 120, "manual", EditToken(str(uuid4()), 3))
+    for current in keys:
+        view = editor(qtbot, s, current)
+    script(qtbot, view, "document.getElementById('plain').click()")
+    qtbot.waitUntil(lambda: view.bridge.mode == "source")
+    script(qtbot, view, """
+        const area = document.querySelector("#source textarea");
+        area.setSelectionRange(2,4); area.scrollTop=300;
+    """)
+    s.page.switches[1].click()
+    assert s.window.close()
+    raw = s.settings.get_workspace_state()
+    assert "笔记" not in raw and json.loads(raw)["active"] == key
+    with closing(sqlite3.connect(session.info.root / "library.db", isolation_level=None)) as db:
+        db.execute("UPDATE documents SET deleted_at=1 WHERE uuid=?", (keys[1],))
+    session.close()
+    s, _ = desktop()
+    ws = s.workspace
+    assert list(ws.tabs) == [keys[0], key] and ws.active() and ws.current == key
+    assert ws.tabs[keys[0]].view is None and ws.page.details.isVisible()
+    view = ws.tabs[key].view
+    qtbot.waitUntil(lambda: view.bridge.loaded, timeout=15000)
+    assert view.bridge.viewport == {"mode": "source", "selection": [2, 4], "scroll": 300}
+    assert not view.bridge.dirty
+    ws.remove([keys[0]])
+    assert list(ws.tabs) == [key]
+
+
+# 动态关闭当前页和批量关闭，确认失败的刷新不会释放原编辑器。
+def test_workspace_close_group(desktop, qtbot, monkeypatch):
+    s, _ = desktop(True)
+    ws = s.workspace
+    keys = [row.uuid for row in s.model.items]
+    for key in keys:
+        view = editor(qtbot, s, key)
+    with monkeypatch.context() as patch:
+        patch.setattr(view.bridge, "flush", lambda: 999)
+        ws.open(keys[0])
+        assert ws.current == keys[-1] and "保留原页" in s.window.statusBar().currentMessage()
+    ws.page.tabs.closing.emit(keys[1:])
+    assert ws.current == keys[0] and list(ws.tabs) == keys[:1]
+    s.page.tab.click()
+    settle(qtbot, s)
+    assert not ws.active()
+    ws.page.tabs.tabBarClicked.emit(0)
+    assert ws.active() and ws.current == keys[0]

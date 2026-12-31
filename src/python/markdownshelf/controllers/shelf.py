@@ -3,7 +3,7 @@ from uuid import UUID
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QShortcut
-from PySide6.QtWidgets import QComboBox, QDialog, QPlainTextEdit, QVBoxLayout
+from PySide6.QtWidgets import QComboBox
 
 from _markdownshelf_core import (
     Document, LibraryError, LibrarySettings, ListQuery, SortSpec, TagListQuery, Taxonomy,
@@ -19,6 +19,7 @@ from ..ui.pages.shelf import Shelf
 from ..ui.components.forms import ask_name, confirm
 from .tags import TagController
 from .search import SearchController
+from .workspace import Workspace
 from ..ui.theme.tokens import METRICS as M
 
 
@@ -93,6 +94,8 @@ class ShelfController(QObject):
     tag_manager: TagController
     # 独立搜索请求、筛选及来源位置。
     search: SearchController
+    # 当前库的编辑页签和已确认缓冲。
+    workspace: Workspace
     # 底部显示文档数。
     count: object
 
@@ -148,6 +151,7 @@ class ShelfController(QObject):
         self._restore()
         self.tag_manager = TagController(self)
         self.search = SearchController(self, session, themes)
+        self.workspace = Workspace(self, themes)
         self.refresh_navigation()
 
     # 状态只接受有界尺寸、枚举及有效实体，配置损坏不影响业务内容。
@@ -187,6 +191,7 @@ class ShelfController(QObject):
         if self.closed:
             return
         self.closed = True
+        self.workspace.shutdown()
         self.pending.clear()
         self._remember_widths()
         page = self.page
@@ -239,7 +244,6 @@ class ShelfController(QObject):
             self.categories = {c.uuid: c for c in categories}
             self.tags = {t.uuid: t for t in tags}
             self.page.nav.populate(categories, tags)
-            self.taxonomy_changed.emit()
             if not self.history:
                 kind, key = self.initial.get("scope"), self.initial.get("uuid")
                 if isinstance(kind, str) and (isinstance(key, str) or key is None):
@@ -251,6 +255,8 @@ class ShelfController(QObject):
                 self.navigate(self.scope, remember=False)
             else:
                 self.page.nav.select(None)
+                self.page.nav.manage_button.setChecked(self.page.pages.currentWidget() == self.tag_manager.page)
+            self.taxonomy_changed.emit()
 
         # 快速连续变更可能使标签翻页游标失效，只重试最新的导航请求。
         def unavailable(error):
@@ -388,6 +394,10 @@ class ShelfController(QObject):
 
     # 每次切换重新读取分类有效排序，虚拟范围仅查询其临时值。
     def navigate(self, scope, remember=True, location=None):
+        if not self.workspace.leave():
+            return
+        if remember or self.page.pages.currentWidget() != self.page.inner:
+            self.workspace.intent += 1
         if remember:
             self.initial = location or {}
         self.count.show()
@@ -466,7 +476,8 @@ class ShelfController(QObject):
                 self.select_all()
             elif self.initial:
                 self._restore_anchor()
-            self.window.statusBar().showMessage(self.feedback or self.tr("已就绪"))
+            if self.page.pages.currentWidget() == self.page.inner:
+                self.window.statusBar().showMessage(self.feedback or self.tr("已就绪"))
             self.feedback = ""
 
         # 版本漂移时回到新首屏，不再使用过期游标；显式取消不自动重试。
@@ -651,35 +662,19 @@ class ShelfController(QObject):
             if result.error:
                 self.window.statusBar().showMessage(error_text(result.error.code))
                 return
+            if self.workspace.active():
+                self.workspace.epoch = max(self.workspace.epoch, result.content_epoch)
+                self.workspace.refresh_items()
+                return
             self.initial = dict(anchor=key if self.scope.kind != "favorites" else None,
                                 scroll=self.page.view.verticalScrollBar().value())
             self._load()
 
         self.submit(self.tr("更新收藏"), lambda: docs.mutate_batch([key], "favorite", value), saved, write=True)
 
-    # 在只读窗口实际展示后才登记最近阅读，不会因选择或属性刷新改变顺序。
+    # 书架和搜索按同一 UUID 激活文档，失效提示由调用入口决定。
     def open_document(self, key, failed=None):
-        docs = self.docs
-
-        # 标题按纯文本展示，源码预览没有可写缓冲或自动提交。
-        def show(item):
-            dialog = QDialog(self.window)
-            dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            dialog.setWindowTitle(item.title)
-            dialog.resize(M["cardWidth"] * 2, M["row"] * 9)
-            layout = QVBoxLayout(dialog)
-            layout.addWidget(label(item.title, "heading"))
-            body = QPlainTextEdit()
-            body.setReadOnly(True)
-            body.setPlainText(item.body_md)
-            body.setPlaceholderText(self.tr("暂无正文"))
-            layout.addWidget(body)
-            dialog.open()
-            self.submit(self.tr("记录阅读"), lambda: docs.mark_read(key),
-                        lambda _: self._load() if self.page.pages.currentWidget() == self.page.inner else None,
-                        write=True)
-
-        self.submit(self.tr("打开文档"), lambda: docs.get(key), show, failed=failed)
+        self.workspace.open(key, failed)
 
     # 对话框期间冻结选择与版本，失败保留原摘要和计数。
     def edit_tags(self, items, epoch=None):

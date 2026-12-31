@@ -25,6 +25,9 @@ void bind_taxonomy(py::module_ &module) {
         .def("get_shelf_state", &LibrarySettings::get_shelf_state, Release())
         .def("set_shelf_state", &LibrarySettings::set_shelf_state, py::arg("state").noconvert(),
              Release())
+        .def("get_workspace_state", &LibrarySettings::get_workspace_state, Release())
+        .def("set_workspace_state", &LibrarySettings::set_workspace_state,
+             py::arg("state").noconvert(), Release())
         .def("get_shelf_sort", &LibrarySettings::get_shelf_sort,
              py::arg("category_uuid") = py::none(), Release())
         .def("set_category_sort", &LibrarySettings::set_category_sort, py::arg("category_uuid"),

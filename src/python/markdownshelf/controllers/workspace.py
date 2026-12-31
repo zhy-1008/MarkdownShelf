@@ -1,0 +1,350 @@
+import json
+from dataclasses import dataclass
+from uuid import UUID
+
+from PySide6.QtCore import QEventLoop, QObject, QSignalBlocker, QTimer
+from PySide6.QtGui import QGuiApplication, QShortcut
+
+from _markdownshelf_core import LibraryError
+
+from ..editor.bridge import MAX_BODY, valid_view
+from ..editor.view import EditorView
+from ..ui.components.forms import confirm
+from ..ui.pages.workspace import WorkspacePage
+
+
+# 一个页签的展示快照。主线程持有，恢复但尚未激活的页签没有渲染器。
+@dataclass
+class Tab:
+    # 最新的标题、分类和标签，不用于覆盖已编辑的正文。
+    item: object
+    # 首次激活前暂存的模式和位置。
+    position: dict
+    # 仅在按需加载成功后存在，实际生命周期由 Qt 页面栈管理。
+    view: EditorView | None = None
+
+
+# 旧工作区仅可提供规范 UUID 和视口，不接受正文或任意构造参数。
+def decode_workspace(raw):
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("tabs", []), list):
+        raise ValueError("workspace.invalid")
+    tabs = {}
+    for row in data.get("tabs", []):
+        if not isinstance(row, dict) or not isinstance(row.get("uuid"), str):
+            continue
+        key = row["uuid"]
+        try:
+            if str(UUID(key)) != key:
+                continue
+        except ValueError:
+            continue
+        tabs.setdefault(key, row.get("viewport"))
+    active = data.get("active")
+    return tabs, active if isinstance(active, str) else None, data.get("details") is True
+
+
+# 单库工作区管理标签、延迟载入和正常关闭；编辑区在真正关闭前始终保留。
+class Workspace(QObject):
+    # 同一窗口的书架控制器和任务队列。
+    shelf: object
+    # 主工作区的编辑器页面。
+    page: WorkspacePage
+    # 共享天蓝主题源。
+    themes: object
+    # 按打开顺序保存，一份 UUID 至多有一个标签。
+    tabs: dict[str, Tab]
+    # 最近激活的文档，暂回书架时仍保留身份。
+    current: str | None
+    # 只接受最后一次打开请求的激活意图。
+    intent: int
+    # 每次新建 Web 页面时递增，关闭重开不得重用。
+    generation: int
+    # 属性刷新与导航更新独立版本化。
+    metadata: int
+    # 初始布局读取是否已经完成，避免启动即关闭时覆盖旧状态。
+    restored: bool
+    # 已开始恢复，后续导航更新只刷新元数据。
+    started: bool
+    # 刷新期间不允许重入切换或关窗。
+    waiting: bool
+    # 已加载元数据对应的最后一次选择版本。
+    epoch: int
+
+    # 注册窗口级页签键位和编辑页属性操作，启动后等首次导航查询交付。
+    def __init__(self, shelf, themes):
+        super().__init__(shelf)
+        self.shelf, self.themes = shelf, themes
+        self.page = WorkspacePage(shelf.page)
+        self.tabs, self.current = {}, None
+        self.intent = self.generation = self.metadata = 0
+        self.restored = self.started = self.waiting = False
+        self.epoch = -1
+        self.page.tabs.chosen.connect(self.open)
+        self.page.tabs.closing.connect(self.remove)
+        self.page.details.tag_activated.connect(shelf.tag)
+        self.page.details.edit_tags.connect(lambda item: shelf.edit_tags([item], self.epoch))
+        self.page.details.favorite.connect(shelf.favorite)
+        shelf.taxonomy_changed.connect(self.refresh)
+        shelf.window.close_guard = self.can_close
+        QShortcut("Ctrl+Tab", shelf.page, activated=lambda: self.cycle(1))
+        QShortcut("Ctrl+Shift+Tab", shelf.page, activated=lambda: self.cycle(-1))
+        QShortcut("Ctrl+W", shelf.page, activated=lambda: self.remove([self.current]) if self.active() else None)
+
+    # 编辑页是否为当前可见页面；切至搜索或书架后不借用其焦点。
+    def active(self):
+        return self.shelf.page.pages.currentWidget() == self.page
+
+    # 读取布局与有效标题，失效项直接跳过；不为后台标签页创建编辑器。
+    def refresh(self):
+        shelf = self.shelf
+        self.epoch = max(self.epoch, shelf.epoch)
+        if self.started:
+            self.refresh_items()
+            return
+        self.started = True
+        docs, settings, number = shelf.docs, shelf.settings, self.intent
+
+        # 恢复仅按 UUID 批量读摘要，正文在真正激活时读取。
+        def read():
+            positions, active, details = decode_workspace(settings.get_workspace_state())
+            return docs.summaries(list(positions)), positions, active, details
+
+        # 恢复结果不抢占已经发生的用户导航。
+        def apply(result):
+            items, positions, active, details = result
+            self.restored = True
+            for item in items:
+                if item.uuid not in self.tabs:
+                    self.tabs[item.uuid] = Tab(item, positions[item.uuid])
+                    self.page.tabs.add(item)
+            if number != self.intent:
+                return
+            self.page.details.setVisible(details)
+            if active and self.tabs and shelf.page.pages.currentWidget() == shelf.page.inner:
+                self.open(active if active in self.tabs else next(iter(self.tabs)))
+
+        shelf.submit(self.tr("恢复编辑工作区"), read, apply)
+
+    # 只更新标题、标签、收藏和分类，永远不把磁盘正文写回已有缓冲。
+    def refresh_items(self):
+        if not self.tabs:
+            return
+        self.metadata += 1
+        number, docs, keys = self.metadata, self.shelf.docs, list(self.tabs)
+
+        # 关闭期间已移除的页签不因刷新回包重新出现。
+        def apply(items):
+            if number != self.metadata:
+                return
+            for item in items:
+                if item.uuid in self.tabs:
+                    self.tabs[item.uuid].item = item
+                    self.describe(item.uuid)
+                    if self.current == item.uuid:
+                        self.page.details.show_item(item)
+
+        self.shelf.submit(self.tr("刷新文档属性"), lambda: docs.summaries(keys), apply)
+
+    # 键盘按可见标签顺序循环；没有页签时保持当前页面。
+    def cycle(self, delta):
+        keys = list(self.tabs)
+        if keys:
+            index = keys.index(self.current) if self.current in keys else -1
+            self.open(keys[(index + delta) % len(keys)])
+
+    # 保持标签栏选中项与实际已激活编辑器一致。
+    def sync(self):
+        if self.current in self.tabs:
+            with QSignalBlocker(self.page.tabs):
+                self.page.tabs.setCurrentIndex(list(self.tabs).index(self.current))
+
+    # 编辑信号与页面焦点无关，后台页也要保留可访问的未保存说明。
+    def describe(self, key):
+        tab = self.tabs.get(key)
+        if tab:
+            self.page.tabs.describe(list(self.tabs).index(key), tab.item.title,
+                                    bool(tab.view and tab.view.bridge.dirty))
+
+    # 所有入口使用同一文档标识。先核对有效文档，再决定复用或新建。
+    def open(self, key, failed=None):
+        if not key or self.waiting or self.shelf.closed:
+            return
+        self.sync()
+        self.intent += 1
+        number, docs = self.intent, self.shelf.docs
+        existing = self.tabs.get(key)
+        if existing and existing.view and not failed:
+            self.activate(key)
+            return
+
+        # 只有当前意图可创建新页面，校验恢复的选区，越界时保留模式。
+        def show(item):
+            if number != self.intent:
+                return
+            if existing and existing.view:
+                self.activate(key)
+                return
+            if len(item.body_md.encode()) > MAX_BODY:
+                self.shelf.window.statusBar().showMessage(self.tr("当前编辑器仅支持 1 MiB 以内的正文，原文档未改变。"))
+                return
+            if not self.leave():
+                return
+            position = existing.position if existing else {}
+            if not valid_view(position, item.body_md):
+                mode = "source" if isinstance(position, dict) and position.get("mode") == "source" else "ir"
+                position = dict(mode=mode, selection=None, scroll=0)
+            self.generation += 1
+            try:
+                view = EditorView(self.page.views, item.body_md, doc_uuid=UUID(key), generation=self.generation,
+                                  logger=self.shelf.window.logger, themes=self.themes, **position)
+            except (OSError, RuntimeError, ValueError):
+                self.shelf.window.statusBar().showMessage(self.tr("编辑器未能载入，文档过大或本地资源不可用。"))
+                self.sync()
+                return
+            self.page.views.addWidget(view)
+            self.tabs[key] = Tab(item, position, view)
+            if not existing:
+                self.page.tabs.add(item)
+            view.bridge.edited.connect(lambda _: self.describe(key))
+            self.display(key)
+
+        # 搜索页面可按原请求号决定是否刷新无效目标。
+        def rejected(error):
+            if number == self.intent:
+                self.sync()
+                if failed:
+                    failed(error)
+
+        self.shelf.submit(self.tr("打开文档"), lambda: docs.get(key), show, failed=rejected)
+
+    # 同一标签重新聚焦时复用页面和未保存缓冲。
+    def activate(self, key):
+        if key == self.current or self.leave():
+            self.display(key)
+        else:
+            self.sync()
+
+    # 确认工作区已切换后再更新阅读时间，属性浏览和后台恢复都不计入。
+    def display(self, key):
+        shelf, tab = self.shelf, self.tabs[key]
+        self.current = key
+        self.sync()
+        self.page.views.setCurrentWidget(tab.view)
+        shelf.page.pages.setCurrentWidget(self.page)
+        shelf.page.switches[1].setEnabled(True)
+        self.page.details.show_item(tab.item)
+        shelf.page.nav.select(shelf.scope)
+        shelf.count.hide()
+        tab.view.setFocus()
+        docs = shelf.docs
+
+        # 刚记录阅读时书架快照可能仍在返回途中，仅刷新已显示的书架。
+        def read(result):
+            self.epoch = max(self.epoch, result.content_epoch)
+            if shelf.page.pages.currentWidget() == shelf.page.inner:
+                shelf.initial = shelf.snapshot()
+                shelf._load()
+
+        shelf.submit(self.tr("记录阅读"), lambda: docs.mark_read(key), read, write=True)
+
+    # 要离开时刷新一次当前序号。等待有上限，组字或无响应时原页继续可用。
+    def leave(self):
+        if self.waiting:
+            return False
+        if not self.active() or self.current not in self.tabs:
+            return True
+        bridge = self.tabs[self.current].view.bridge
+        if not bridge.loaded:
+            return True
+        self.waiting = True
+        QGuiApplication.inputMethod().commit()
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        bridge.confirmed.connect(loop.quit)
+        # 输入法末次提交可能晚于刷新请求，按新序号补发一次。
+        bridge.edited.connect(loop.quit)
+        try:
+            for _ in range(2):
+                seq = bridge.edit_seq
+                request = bridge.flush()
+                timer.start(1200)
+                loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+                timer.stop()
+                if bridge.flushed and bridge.flushed[:2] == (request, bridge.edit_seq):
+                    return True
+                if seq == bridge.edit_seq:
+                    break
+        finally:
+            bridge.confirmed.disconnect(loop.quit)
+            bridge.edited.disconnect(loop.quit)
+            self.waiting = False
+        self.shelf.window.statusBar().showMessage(self.tr("无法确认编辑内容，已保留原页。请完成输入后重试。"))
+        return False
+
+    # 正式保存接入前，显式放弃是唯一允许释放脏页的路径，默认取消。
+    def discard(self, keys):
+        dirty = [self.tabs[k].item.title for k in keys if self.tabs[k].view and self.tabs[k].view.bridge.dirty]
+        if not dirty:
+            return True
+        message = self.tr("以下 {} 篇文档有未保存修改。当前版本仅保留内存中的编辑。放弃后无法恢复。").format(len(dirty))
+        return confirm(self.shelf.window, self.tr("放弃未保存的修改？"), message + "\n\n" + "、".join(dirty),
+                       self.tr("放弃修改"))
+
+    # 批量关闭先统一确认，再按逆序移除；当前项被关闭时优先选择右侧相邻项。
+    def remove(self, keys):
+        keys = [key for key in self.tabs if key in keys]
+        if not keys or self.waiting:
+            return
+        visible = self.active()
+        if self.current in keys and not self.leave():
+            return
+        if not self.discard(keys):
+            return
+        self.intent += 1
+        previous = list(self.tabs)
+        index = previous.index(self.current) if self.current in previous else 0
+        with QSignalBlocker(self.page.tabs):
+            for key in reversed(keys):
+                tab = self.tabs.pop(key)
+                self.page.tabs.removeTab(previous.index(key))
+                if tab.view:
+                    tab.view.shutdown()
+                    self.page.views.removeWidget(tab.view)
+                    tab.view.deleteLater()
+        self.page.tabs.setVisible(bool(self.tabs))
+        if self.current in keys:
+            self.current = None
+            if visible:
+                neighbors = previous[index + 1:] + previous[:index][::-1]
+                replacement = next((k for k in neighbors if k in self.tabs), None)
+                if replacement:
+                    self.open(replacement)
+                else:
+                    self.shelf.home()
+        self.sync()
+
+    # 关窗时先追平在途输入，再检查所有后台标签。
+    def can_close(self):
+        return self.leave() and self.discard(list(self.tabs))
+
+    # 只持久化布局与身份；释放前关闭信道，拒收离开后的任何编辑回包。
+    def shutdown(self):
+        self.intent += 1
+        states = []
+        for key, tab in self.tabs.items():
+            position = tab.position
+            if tab.view:
+                position = tab.view.bridge.viewport
+                tab.view.shutdown()
+            states.append(dict(uuid=key, viewport=position))
+        self.shelf.window.close_guard = None
+        if self.restored:
+            data = dict(version=1, tabs=states, active=self.current if self.active() else None,
+                        details=not self.page.details.isHidden())
+            try:
+                self.shelf.settings.set_workspace_state(json.dumps(data))
+            except LibraryError:
+                self.shelf.window.statusBar().showMessage(self.tr("工作区布局保存失败，原有布局已保留。"))

@@ -9,6 +9,8 @@ from ..jobs import JobDispatcher, JobState, JobUpdate, Phase
 
 # 主线程拥有的顶层窗口。子控件由 Qt 对象树回收，窗口不访问文档库。
 class MainWindow(QMainWindow):
+    # 编辑工作区关窗前的最终检查，未打开文档库时为空。
+    close_guard = None
     # 销毁控件前通知当前工作区保存视图。
     closing = Signal()
     # 保存本进程共享的日志服务，目录不可用时为空。
@@ -123,6 +125,9 @@ class MainWindow(QMainWindow):
 
     # 先切断结果投递，避免等待后台文件操作而阻塞事件循环。
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self.close_guard and not self.close_guard():
+            event.ignore()
+            return
         self.closing.emit()
         self.jobs.close()
         super().closeEvent(event)

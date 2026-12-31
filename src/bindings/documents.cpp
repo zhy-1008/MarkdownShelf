@@ -83,6 +83,7 @@ void bind_documents(py::module_ &module) {
              py::arg("category_uuid") = py::none(),
              py::arg("tag_uuids") = std::vector<std::string>{}, Release())
         .def("get", &Document::get, py::arg("uuid"), Release())
+        .def("summaries", &Document::summaries, py::arg("uuids"), Release())
         .def("mark_read", &Document::mark_read, py::arg("uuid"), Release())
         .def("save", &Document::save, py::arg("uuid"), py::arg("expected_revision"),
              py::arg("markdown").noconvert(), py::arg("reason"), py::arg("edit_token"),

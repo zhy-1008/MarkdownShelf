@@ -27,11 +27,10 @@ def create_window(executable: Path, op_id: str) -> MainWindow:
 # 模块入口只创建一个应用对象，在事件循环结束前持有窗口和翻译器，返回 Qt 退出码。
 def main() -> int:
     probe = "--editor-probe" in sys.argv
-    if probe:
-        from ..editor.resources import register_schemes
-        from ..editor.view import EditorView
+    from ..editor.resources import register_schemes
+    from ..editor.view import EditorView
 
-        register_schemes()
+    register_schemes()
     app = QApplication(sys.argv)
     app.setApplicationName("MarkdownShelf")
     install_language(app)

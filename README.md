@@ -57,7 +57,11 @@ python -m pytest tests/gui
 
 默认启动尝试重开最近库。可用 `python -m markdownshelf --library "E:\笔记库"` 指定已有库。同库请求激活已有窗口，异库分别启动进程。无路径的冒烟测试和编辑器样机不读取登记。[库登记](docs/development/P2.1_library_registry.md) · [跨实例协调](docs/development/P2.2_library_instance.md)
 
-使用 `python -m markdownshelf --welcome` 直接进入欢迎页，可创建、选择或重开文档库。在书架上用左栏浏览分类、收藏和最近阅读，右键分类可新建子分类、改名或删除。双击文档或按 Enter 打开只读正文。通过左栏「管理标签」创建、重命名、合并或删除标签，点击名称或篇数查看关联文档。正式编辑保存和文档标签选择器在后续功能接入。
+使用 `python -m markdownshelf --welcome` 直接进入欢迎页，可创建、选择或重开文档库。在书架上用左栏浏览分类、收藏和最近阅读，右键分类可新建子分类、改名或删除。点击卡片或属性中的标签逐个叠加筛选，点返回箭头恢复原位置。通过左栏「管理标签」创建、重命名、合并或删除标签。文档属性和批量工具栏共用标签选择器。书架支持 Ctrl 多选、Shift 连选、Ctrl+A 全选当前筛选范围、Esc 清除选择，以及移动分类和设置收藏。
+
+按 Ctrl+Shift+F 搜索，Enter 立即执行。可按分类和多个标签过滤，清空搜索返回来源书架。双击文档或选中后按 Enter 打开编辑页，Ctrl+Tab 和 Ctrl+Shift+Tab 循环切换，Ctrl+Shift+E 返回书架，Ctrl+W 关闭当前编辑页。右键页签可关闭其他页或右侧页。
+
+**当前实现至 P3.10。正常退出会恢复打开的页签、模式和阅读位置。编辑内容暂存在内存，尚未接入正式保存和崩溃草稿。** 脏页显示圆点，取消关闭会继续保留修改，明确放弃后无法恢复。当前编辑器正文上限为 1 MiB。
 
 [阶段三测试与教学进度](docs/testing/stage3.md) · [阶段三天蓝界面设计稿](docs/uidesign/MarkdownShelf-UI-SkyBlue.pdf)
 

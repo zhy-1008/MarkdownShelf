@@ -181,6 +181,8 @@ class Document {
                           std::vector<std::string> tag_uuids = {});
     // 按 UUID 返回活跃文档，失效或已回收时抛出 NotFound。
     DocumentDetail get(std::string uuid);
+    // 按标签顺序去重取活跃摘要，忽略已移除或已回收项，不读取正文。
+    std::vector<DocumentSummary> summaries(std::vector<std::string> uuids);
     // 仅在实际打开或聚焦成功后调用，返回阅读时间与版本。已回收或失效抛出 NotFound。
     ReadResult mark_read(std::string uuid);
     // 按预期版本保存，冲突抛出 RevisionConflict。可选 title 仅更新元数据。

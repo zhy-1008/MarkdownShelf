@@ -92,6 +92,9 @@ class SearchController(QObject):
     # 进入空页允许按关系浏览，返回结果时重新检查版本。
     def show(self):
         if not self.active():
+            if not self.shelf.workspace.leave():
+                return
+            self.shelf.workspace.intent += 1
             shell = self.shelf.page
             if self.source is None or shell.pages.currentWidget() == shell.inner:
                 self.source = self.shelf.snapshot()
