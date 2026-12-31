@@ -127,7 +127,8 @@ def test_vendor_manifest(tmp_path):
     files = resources()
     assert not any("LICENSE" in url for url in files)
     (tmp_path / "src").mkdir()
-    for name in ("index.html", "editor.css", "protocol.js", "editor.js"):
+    from markdownshelf.editor.resources import EDITOR_FILES
+    for name in EDITOR_FILES:
         (tmp_path / "src" / name).write_bytes(b"")
     (tmp_path / "vendor").mkdir()
     (tmp_path / "vendor/apache-2.0-LICENSE").write_bytes(b"bad")

@@ -11,14 +11,18 @@
   <script defer id="vditorI18nScriptzh_CN" src="vditor/dist/js/i18n/zh_CN.js"></script>
   <script defer id="vditorLuteScript" src="vditor/dist/js/lute/lute.min.js"></script>
   <script defer src="protocol.js"></script>
+  <script defer src="format.js"></script>
+  <script defer src="toolbar.js"></script>
   <script defer src="editor.js"></script>
 </head>
 <body>
   <header>
+    <div id="tools" role="toolbar" aria-label="Markdown 格式"></div>
     <button id="rendered" type="button" disabled>即时渲染</button>
     <button id="plain" type="button" disabled>Markdown 源码</button>
-    <span id="notice" role="status">正在载入本地编辑器…</span>
   </header>
+  <div id="menu" hidden aria-label="格式选项"></div>
+  <span id="notice" role="status">正在载入本地编辑器…</span>
   <main>
     <section id="ir"></section>
     <section id="source" hidden></section>

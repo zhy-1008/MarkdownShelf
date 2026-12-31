@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: '24'
       - name: Test editor protocol
-        run: node --test src/editor/tests/protocol.test.js
+        run: node --test src/editor/tests/*.test.js
       - name: Install locked development dependencies
         run: |
           python -m venv .venv

@@ -39,10 +39,14 @@ def register_schemes() -> None:
         QWebEngineUrlScheme.registerScheme(scheme)
 
 
+# 一方脚本使用显式清单，测试夹具和资源处理器共用。
+EDITOR_FILES = ("index.html", "editor.css", "protocol.js", "format.js", "toolbar.js", "editor.js")
+
+
 # 只读入固定文件和锁定的上游发行子集，缺失或校验失败时禁止启动页面。
 def resources(root: Path = ROOT) -> dict[str, tuple[str, bytes]]:
     files = {}
-    for name in ("index.html", "editor.css", "protocol.js", "editor.js"):
+    for name in EDITOR_FILES:
         files[ORIGIN + name] = (Path(name).suffix, (root / "src" / name).read_bytes())
     lock = json.loads((root / "vendor.lock.json").read_text("utf-8"))
     for name, checksum in lock["sha256"].items():

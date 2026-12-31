@@ -75,7 +75,7 @@ python -m pytest tests/gui
 python -m markdownshelf --editor-probe
 python -m markdownshelf --editor-probe --smoke-test
 python -m pytest tests/python/test_editor_protocol.py tests/gui/test_editor.py
-node --test src/editor/tests/protocol.test.js
+node --test src/editor/tests/*.test.js
 ```
 
 首条命令打开本地 Vditor，可在即时渲染和 Markdown 源码之间切换。**样机仅供试用，关闭后不保存。** 第二条命令会在 WebChannel 收到首次主题确认后自动关闭。GUI 测试需要能运行 Qt WebEngine 子进程的 Windows 会话。

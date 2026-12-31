@@ -47,6 +47,9 @@ async function start(bridge, config) {
     let acknowledged = 0;
     const positions = new Map();
     let confirmation = Promise.resolve(true);
+    const undo = [], redo = [];
+    let previousView = null;
+    let toolbar;
     document.documentElement.lang = language.locale.replace("_", "-");
     document.querySelector("header").setAttribute("aria-label", language.toolbar);
     notice.textContent = language.loading;
@@ -76,15 +79,25 @@ async function start(bridge, config) {
             return false;
         }
         if (sourcePane.hidden) baseline = text;
+        pushHistory(undo, {text: session.markdown, view: previousView || positions.get(sourcePane.hidden ? "ir" : "source")});
+        previousView = null;
+        redo.length = 0;
+        publish(text);
+        return true;
+    }
+
+    // 原生输入和格式操作都经由同一条连续序号通道通知桌面。
+    function publish(text) {
         session.markdown = text;
         session.edit_seq++;
+        toolbar.get("undo").disabled = !undo.length;
+        toolbar.get("redo").disabled = !redo.length;
         const seq = session.edit_seq;
         confirmation = send("changed", {markdown: text, position: position()}).then(accepted => {
             if (accepted) acknowledged = Math.max(acknowledged, seq);
             else notice.textContent = language.rejected;
             return accepted;
         });
-        return true;
     }
 
     const ir = await createEditor("ir", "ir", language, capture);
@@ -175,6 +188,11 @@ async function start(bridge, config) {
         let fallback = !useSource && requiresSource(text);
         if (!useSource && !fallback) {
             ir.setValue(text, true);
+            // Lute 在任务框后已补一个语法空格，移除 DOM 中重复的首空格。
+            for (const box of pre.querySelectorAll("li.vditor-task > input")) {
+                const next = box.nextSibling;
+                if (next?.nodeType === Node.TEXT_NODE && next.data.startsWith(" ")) next.deleteData(0, 1);
+            }
             baseline = ir.getValue();
             fallback = baseline !== text && baseline !== text + "\n";
         }
@@ -189,7 +207,7 @@ async function start(bridge, config) {
         plain.setAttribute("aria-pressed", String(useSource));
         if (useSource) countLines();
         restorePosition(useSource ? "source" : "ir");
-        notice.textContent = fallback ? language.fallback : language.session;
+        notice.textContent = fallback ? language.fallback : (language.session === "本地文档" ? "" : language.session);
     }
 
     // 只在无损显示完成后报告实际模式，程序化载入期间的回调不能标脏。
@@ -202,6 +220,79 @@ async function start(bridge, config) {
             displaying = false;
         }
     }
+
+    // 限制每个编辑器的撤销栈体积，单篇接近上限时仍可撤销最近的操作。
+    function pushHistory(stack, entry) {
+        stack.push(entry);
+        let size = stack.reduce((total, item) => total + item.text.length, 0);
+        while (stack.length > 100 || size > 4 * BODY_LIMIT) size -= stack.shift().text.length;
+    }
+
+    // 在原生输入之前保存视口，避免撤销后光标落在本次输入之后。
+    document.addEventListener("beforeinput", event => {
+        if (session.loaded && !displaying && !composing && (pre.contains(event.target) || event.target === area)) {
+            previousView = remember();
+        }
+    }, true);
+
+    // 仅对本次生成的表格应用锁定版 Lute 的列宽规则，让 IR 无需改写相邻原文。
+    function canonicalTable(block) {
+        if (!sourcePane.hidden || requiresSource(block)) return block;
+        const lute = ir.vditor.lute;
+        const result = lute.VditorIRDOM2Md(lute.Md2VditorIRDOM(block)).trimEnd();
+        return result.startsWith("|") && result.endsWith("|") ? result : block;
+    }
+
+    // 将操作作为一次编辑发布。按当前视图重建选区，渲染有损时自动保留源码。
+    function applyEdit(text, view, range) {
+        displaying = true;
+        try {
+            if (view) positions.set(view.mode, view);
+            session.markdown = text;
+            display(sourcePane.hidden === false);
+            const mode = sourcePane.hidden ? "ir" : "source";
+            if (range) {
+                const selection = mode === "ir" ? irOffsets(pre, text).toIR(range) : range;
+                positions.set(mode, {mode, selection, scroll: view?.scroll || 0});
+            }
+            const target = sourcePane.hidden ? pre : area;
+            target.focus({preventScroll: true});
+            restorePosition(mode);
+            publish(text);
+            send("viewport", remember());
+        } finally {
+            displaying = false;
+        }
+    }
+
+    // 先收齐尚未到达 Vditor 延时回调的输入，再使用实际选区执行一个固定命令。
+    function execute(command) {
+        if (!session.loaded || composing || !capture()) return;
+        const view = remember();
+        const current = {text: session.markdown, view};
+        previousView = null;
+        if (command === "undo" || command === "redo") {
+            const entry = (command === "undo" ? undo : redo).pop();
+            if (!entry) return;
+            pushHistory(command === "undo" ? redo : undo, current);
+            applyEdit(entry.text, entry.view);
+            return;
+        }
+        const range = view.mode === "ir"
+            ? sourceSelection(pre, current.text, ir.vditor.lute, view.selection) : view.selection;
+        const edit = formatMarkdown(current.text, range, command, canonicalTable);
+        if (!edit || !validText(edit.text) || !validPosition(edit.text, edit.range)) {
+            notice.textContent = command.startsWith("table:") ? "请在可调整的表格单元格内操作。" : language.rejected;
+            (sourcePane.hidden ? pre : area).focus();
+            return;
+        }
+        if (edit.text === current.text) return;
+        pushHistory(undo, current);
+        redo.length = 0;
+        applyEdit(edit.text, view, edit.range);
+    }
+    toolbar = makeToolbar(execute, () => (sourcePane.hidden ? pre : area).focus());
+    toolbar.get("undo").disabled = toolbar.get("redo").disabled = true;
 
     // 组字时延后切换；切换前等待最新缓冲确认，旧确认不得覆盖更新的模式意图。
     async function switchMode(useSource) {
@@ -289,6 +380,16 @@ async function start(bridge, config) {
     area.addEventListener("scroll", scheduleViewport);
     // 禁止绕过适配器的模式快捷键、富文本粘贴、拖入文件及页面内导航。
     document.addEventListener("keydown", event => {
+        if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.isComposing && !composing
+            && (pre.contains(event.target) || area === event.target)) {
+            const command = {KeyB: "bold", KeyZ: "undo", KeyY: "redo"}[event.code];
+            if (command) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                execute(command);
+                return;
+            }
+        }
         if (event.ctrlKey && event.altKey && /^Digit[789]$/.test(event.code)) {
             event.preventDefault();
             event.stopImmediatePropagation();

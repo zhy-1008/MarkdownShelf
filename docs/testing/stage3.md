@@ -5,7 +5,7 @@
 2026-12-31，Windows x64、CPython 3.12.10、仓库锁定的 PySide6、Node 24.22.3。在真实登录桌面运行，沙箱内 WebEngine 创建 profile 时出现 Windows 0x80000003。使用 [README](../../README.md) 严格构建并安装到对应暂存目录，纯 Qt 改动复用同一版扩展。所有计数为单套配置当次累计回归。
 
 ~~~powershell
-node --test src/editor/tests/protocol.test.js
+node --test src/editor/tests/*.test.js
 foreach ($config in "debug","release") {
     ctest --preset "win-x64-$config" --output-on-failure
     $env:PYTHONPATH="$PWD\.stage\$config;$PWD\src\python"
@@ -31,3 +31,4 @@ git diff --cached --check
 | P3.10 编辑器标签页和工作区状态 | T03、T04 | 51 | 189 | [讲解](../development/P3.10_workspace.md) · [验证](../testing/P3.10_workspace.md) |
 | P3.11 正式保存、脏状态及关闭保护 | T04 | 51 | 195 | [讲解](../development/P3.11_saving.md) · [验证](../testing/P3.11_saving.md) |
 | P3.12 草稿持久化与崩溃恢复 | T04 | 53 | 202 | [讲解](../development/P3.12_drafts.md) · [验证](../testing/P3.12_drafts.md) |
+| P3.13 Markdown 工具栏和基础格式命令 | T03 | 53 | 209 | [讲解](../development/P3.13_formatting.md) · [验证](../testing/P3.13_formatting.md) |
