@@ -36,8 +36,8 @@ def open_editor(qtbot, tmp_path):
     views = []
 
     # 等到实际 JS 确认首次主题，覆盖页面、信道和依赖异步初始化。
-    def create(text=SAMPLE):
-        view = EditorView(host, text, logger=EventLogger(tmp_path))
+    def create(text=SAMPLE, **options):
+        view = EditorView(host, text, logger=EventLogger(tmp_path), **options)
         views.append(view)
         view.resize(host.size())
         host.show()
@@ -258,3 +258,65 @@ def test_editor_module_entry(tmp_path):
     events = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
     assert [row["event"] for row in events] == ["app.started", "editor.diagnostic", "app.stopped"]
     assert events[1]["code"] == "EditorReady"
+
+
+# 用户显式选择源码时优先还原代理对选区，往返及主题切换均不标脏。
+def test_source_initial_mode(open_editor, qtbot):
+    view = open_editor(CONTRACT["markdown"], **CONTRACT["viewport"])
+    bridge = view.bridge
+    assert bridge.loaded and bridge.mode == "source" and not bridge.dirty
+    assert evaluate(qtbot, view, """
+        const area = document.querySelector("#source textarea");
+        area.value.slice(area.selectionStart, area.selectionEnd)
+    """) == "📚"
+    assert evaluate(qtbot, view, "document.querySelector('#numbers').textContent") == "1"
+    for button, mode in (("rendered", "ir"), ("plain", "source")):
+        evaluate(qtbot, view, f"document.getElementById('{button}').click()")
+        qtbot.waitUntil(lambda: bridge.mode == mode)
+    bridge.set_theme("dark")
+    qtbot.waitUntil(lambda: bridge.theme_applied == 2)
+    assert evaluate(qtbot, view, "getComputedStyle(area).backgroundColor") == "rgb(18, 34, 54)"
+    assert not bridge.dirty and bridge.markdown == CONTRACT["markdown"]
+    assert evaluate(qtbot, view, "area.value.slice(area.selectionStart,area.selectionEnd)") == "📚"
+
+
+# 通过真实浏览器的组合事件序列模拟组字及最后一次提交，不将中间文本发给 Python。
+def test_composing_switch(open_editor, qtbot):
+    view = open_editor("笔记", mode="source")
+    bridge = view.bridge
+    evaluate(qtbot, view, """
+        const area = document.querySelector("#source textarea");
+        area.focus();
+        area.dispatchEvent(new CompositionEvent("compositionstart", {bubbles:true}));
+        area.value = "笔记zhong";
+        area.dispatchEvent(new InputEvent("input", {bubbles:true, isComposing:true}));
+        document.getElementById("rendered").click();
+    """)
+    assert bridge.edit_seq == 0 and bridge.mode == "source"
+    evaluate(qtbot, view, """
+        area.value = "笔记中文";
+        area.dispatchEvent(new CompositionEvent("compositionend", {bubbles:true, data:"中文"}));
+        area.dispatchEvent(new InputEvent("input", {bubbles:true}));
+    """)
+    qtbot.waitUntil(lambda: bridge.mode == "ir")
+    assert bridge.edit_seq == 1 and bridge.markdown == "笔记中文" and bridge.dirty
+    evaluate(qtbot, view, "document.getElementById('plain').click()")
+    qtbot.waitUntil(lambda: bridge.mode == "source")
+    assert evaluate(qtbot, view, "area.value") == bridge.markdown and bridge.edit_seq == 1
+
+
+# 特殊标记、尾空格及图片地址不能被渲染器静默改写。
+def test_source_fallback_and_invalid_buffer(open_editor, qtbot):
+    text = "# 一\n\n# 二\n\n:::扩展\n<示例>\n:::\n\n![图](shelf-asset://8a7ba921-8190-4d74-8091-a24e45bfac54)  "
+    view = open_editor(text)
+    bridge = view.bridge
+    assert bridge.mode == "source" and not bridge.dirty
+    assert evaluate(qtbot, view, "document.querySelector('#source textarea').value") == text
+    evaluate(qtbot, view, """
+        const area = document.querySelector("#source textarea");
+        area.value = "文".repeat(400000);
+        document.querySelector("#rendered").click();
+    """)
+    assert bridge.markdown == text and bridge.mode == "source"
+    assert evaluate(qtbot, view, "area.value.length") == 400000
+    assert "保留" in evaluate(qtbot, view, "document.querySelector('#notice').textContent")

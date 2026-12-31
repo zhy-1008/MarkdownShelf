@@ -55,8 +55,30 @@ def _unique_fields(pairs: list) -> dict:
     return result
 
 
+# 源码位置按 Markdown 校验，IR 位置按独立的渲染文本坐标保存，由 DOM 复核上限。
+def valid_view(value, text):
+    if not isinstance(value, dict) or value.keys() != {"mode", "selection", "scroll"}:
+        return False
+    mode, selection, scroll = value["mode"], value["selection"], value["scroll"]
+    if mode not in ("ir", "source") or type(scroll) is not int or not 0 <= scroll < 2**31:
+        return False
+    if mode == "source":
+        return _valid_position(text, selection)
+    return selection is None or (type(selection) is list and len(selection) == 2
+                                 and all(type(n) is int for n in selection)
+                                 and 0 <= selection[0] <= selection[1] < 2**31)
+
+
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
+    # 正文确认后通知窗口刷新当前页签的脏标记。
+    edited = Signal(int)
+    # 刷新结果已与内存正文和序号比对，供工作区切换使用。
+    confirmed = Signal(int)
+    # 已校验的当前模式、滚动位置和可空的 UTF-16 选区。
+    viewport: dict
+    # 已载入可见编辑区后才允许工作区切换。
+    loaded: bool
     # Python 下发的序列化命令，页面从不执行拼接的脚本字符串。
     command = Signal(str)
     # 当前文档、代次及协议版本，页面重建时须更换代次。
@@ -90,13 +112,18 @@ class EditorBridge(QObject):
 
     # 每个页面只载入一次给定初始缓冲，身份、版本和长度无效时拒绝构造。
     def __init__(self, parent: QObject, doc_uuid: UUID, generation: int, markdown: str,
-                 logger: EventLogger | None = None, themes: ThemeManager | None = None):
+                 logger: EventLogger | None = None, themes: ThemeManager | None = None, *,
+                 mode: str = "ir", selection=None, scroll: int = 0):
         super().__init__(parent)
         if (
             not isinstance(doc_uuid, UUID) or type(generation) is not int
             or not 1 <= generation <= MAX_INT or not _valid_body(markdown)
         ):
             raise ValueError("editor.invalid_load")
+        self.viewport = dict(mode=mode, selection=selection, scroll=scroll)
+        if not valid_view(self.viewport, markdown):
+            raise ValueError("editor.invalid_view")
+        self.loaded = False
         self._identity = {
             "protocol_version": 1, "doc_uuid": str(doc_uuid), "editor_generation": generation,
         }
@@ -111,6 +138,16 @@ class EditorBridge(QObject):
         self._theme_generation = self.theme_applied = 0
         self._logger = logger
         self._op_id = new_operation_id()
+
+    # 由最近一次 Web 确认更新，回退源码时不沿用请求的 IR 模式。
+    @property
+    def mode(self):
+        return self.viewport["mode"]
+
+    # 保存功能接入前，仅真实正文变化令本内存会话变脏。
+    @property
+    def dirty(self):
+        return self.edit_seq > 0
 
     # 只分发当前会话的固定身份和版本化本地语言资源。
     @Slot(result=str)
@@ -182,7 +219,7 @@ class EditorBridge(QObject):
             return False
         if kind == "ready" and not event and not self.ready:
             self.ready = True
-            self._send("load", markdown=self.markdown)
+            self._send("load", markdown=self.markdown, viewport=self.viewport)
             self.apply_theme(self._theme)
             return True
         if not self.ready:
@@ -192,6 +229,10 @@ class EditorBridge(QObject):
             if type(generation) is int and self.theme_applied < generation == self._theme_generation:
                 self.theme_applied = generation
                 return True
+        if kind == "viewport" and valid_view(event, self.markdown):
+            self.viewport = event
+            self.loaded = True
+            return True
         if kind == "diagnostic" and event.keys() == {"code"}:
             if event["code"] not in ("EditorReady", "EditorLoadFailed", "BridgeRejected"):
                 return False
@@ -219,6 +260,10 @@ class EditorBridge(QObject):
         else:
             return False
         self._pending = None
+        if kind == "changed":
+            self.edited.emit(seq)
+        else:
+            self.confirmed.emit(request)
         return True
 
     # 停止接受旧页面事件，尤其是已在 WebChannel 中排队的刷新结果。

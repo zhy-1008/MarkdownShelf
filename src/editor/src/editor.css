@@ -7,7 +7,7 @@ body {
   color: var(--text, CanvasText);
   font: var(--nav, 14px) "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
-header { display: flex; align-items: center; gap: .5rem; padding: .8rem 1.2rem; }
+header { display: flex; align-items: center; gap: .25rem; padding: .45rem 1.2rem; }
 button {
   cursor: pointer;
   font: inherit;
@@ -22,7 +22,7 @@ button:focus-visible { outline: 2px solid var(--focus); }
 button:disabled { color: var(--disabled); }
 button[aria-pressed="true"] { background: var(--selected); color: var(--link); font-weight: 600; }
 #notice { color: var(--muted); }
-#notice { margin-left: auto; }
+#notice { order: -1; margin-right: auto; }
 main { flex: 1; min-height: 0; }
 section[hidden], section .vditor-toolbar { display: none !important; }
 section.vditor { border: none; }
@@ -40,3 +40,36 @@ section.vditor { border: none; }
 .vditor .hljs-string { color: var(--string); }
 .vditor .vditor-reset a { color: var(--link); }
 ::selection { color: var(--text); background-color: var(--selected); }
+#source { position: relative; overflow: hidden; }
+#source textarea.vditor-sv {
+  box-sizing: border-box;
+  padding: 2rem max(3rem, (100% - 48rem) / 2) 2rem max(5rem, (100% - 48rem) / 2) !important;
+  white-space: pre;
+  overflow: auto;
+  font: var(--body)/var(--lineHeight) Consolas, "Microsoft YaHei UI", monospace;
+}
+#numbers {
+  position: absolute;
+  pointer-events: none;
+  left: max(0rem, (100% - 48rem) / 2 - 5rem);
+  width: 4rem;
+  white-space: pre;
+  text-align: right;
+  color: var(--muted);
+  font: var(--nav)/var(--lineHeight) Consolas, monospace;
+}
+#ir .vditor-ir .vditor-reset {
+  padding: 2rem max(2rem, (100% - 48rem) / 2) !important;
+  font: var(--body)/1.75 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--text);
+}
+#ir .vditor-reset :is(h1,h2,h3,h4,h5,h6) { border: 0; color: var(--text); }
+#ir .vditor-reset blockquote { background: var(--surface); border-left-color: var(--focus); }
+/* 主题资源在编辑器启动后载入，内容背景须优先采用与桌面相同的语义色。 */
+#ir, #source, #ir .vditor-content, #source .vditor-content,
+#ir .vditor-ir, #ir .vditor-ir > pre.vditor-reset, #source textarea.vditor-sv {
+  background-color: var(--background) !important;
+  color: var(--text) !important;
+}
+#ir .vditor-reset code { background-color: var(--code) !important; color: var(--link) !important; }
+#ir .vditor-reset [data-block]::before { color: var(--muted); }

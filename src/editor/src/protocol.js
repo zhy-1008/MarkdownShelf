@@ -37,6 +37,16 @@ function validTheme(theme, generation) {
         && sizes.every(k => Number.isInteger(theme.tokens[k]) && theme.tokens[k] >= 12 && theme.tokens[k] <= 64);
 }
 
+// 纯源码位置按原文校验，渲染位置由载入后的 DOM 在恢复时再次校验。
+function validViewport(view, text) {
+    if (!exact(view, ["mode", "selection", "scroll"]) || !["source", "ir"].includes(view.mode)
+        || !Number.isSafeInteger(view.scroll) || view.scroll < 0 || view.scroll >= 2 ** 31) return false;
+    const range = view.selection;
+    if (view.mode === "source") return validPosition(text, range);
+    return range === null || (Array.isArray(range) && range.length === 2 && range[0] <= range[1]
+        && range.every(n => Number.isSafeInteger(n) && n >= 0 && n < 2 ** 31));
+}
+
 // 命令必须来自同一文档、代次及当前序号。重复载入和已经处理的刷新不得重放。
 function accepts(command, session) {
     const common = ["kind", "protocol_version", "doc_uuid", "editor_generation", "edit_seq"];
@@ -47,8 +57,9 @@ function accepts(command, session) {
         || (command.kind !== "set_theme" && command.edit_seq !== session.edit_seq)
         || command.edit_seq > session.edit_seq) return false;
     if (command.kind === "load") {
-        return !session.loaded && command.edit_seq === 0 && exact(command, [...common, "markdown"])
-            && validText(command.markdown);
+        return !session.loaded && command.edit_seq === 0 && validText(command.markdown)
+            && (exact(command, [...common, "markdown"]) || (exact(command, [...common, "markdown", "viewport"])
+                && validViewport(command.viewport, command.markdown)));
     }
     if (!session.loaded) return false;
     switch (command.kind) {

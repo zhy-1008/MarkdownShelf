@@ -64,3 +64,15 @@ test("只应用新主题", () => {
         assert.equal(accepts({...command, theme: {...theme, ...change}}, session), false);
     }
 });
+
+
+// 初始模式只允许双模式白名单和合法位置，不接受越界或代理对中点。
+test("模式与视口恢复", () => {
+    const initial = {...session, loaded: false, edit_seq: 0};
+    const load = {...sample.identity, kind: "load", edit_seq: 0,
+        markdown: sample.markdown, viewport: sample.viewport};
+    assert.ok(accepts(load, initial));
+    for (const change of [{mode: "sv"}, {selection: [2, 3]}, {scroll: -1}, {extra: true}]) {
+        assert.equal(accepts({...load, viewport: {...sample.viewport, ...change}}, initial), false);
+    }
+});

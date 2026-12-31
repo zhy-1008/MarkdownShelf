@@ -41,6 +41,11 @@ async function start(bridge, config) {
     const sourcePane = document.getElementById("source");
     let baseline = "";
     let composing = false;
+    let displaying = false;
+    let switching = 0;
+    let pendingMode = null;
+    let acknowledged = 0;
+    const positions = new Map();
     let confirmation = Promise.resolve(true);
     document.documentElement.lang = language.locale.replace("_", "-");
     document.querySelector("header").setAttribute("aria-label", language.toolbar);
@@ -62,7 +67,7 @@ async function start(bridge, config) {
 
     // 只上报真实变化。IR 对初始内容的规范化输出仅用于比较，不得替换未编辑原文。
     function capture() {
-        if (!session.loaded || composing) return false;
+        if (!session.loaded || composing || displaying) return false;
         const text = sourcePane.hidden ? ir.getValue() : area.value;
         if (sourcePane.hidden && text === baseline) return true;
         if (text === session.markdown) return true;
@@ -73,9 +78,11 @@ async function start(bridge, config) {
         if (sourcePane.hidden) baseline = text;
         session.markdown = text;
         session.edit_seq++;
-        confirmation = send("changed", {markdown: text, position: position()});
-        confirmation.then(accepted => {
-            if (!accepted) notice.textContent = language.rejected;
+        const seq = session.edit_seq;
+        confirmation = send("changed", {markdown: text, position: position()}).then(accepted => {
+            if (accepted) acknowledged = Math.max(acknowledged, seq);
+            else notice.textContent = language.rejected;
+            return accepted;
         });
         return true;
     }
@@ -85,6 +92,82 @@ async function start(bridge, config) {
     const area = sourcePane.querySelector("textarea.vditor-sv");
     area.setAttribute("aria-label", language.source);
     irPane.setAttribute("aria-label", language.ir);
+
+    const pre = irPane.querySelector(".vditor-ir pre");
+    const reader = irPane.querySelector(".vditor-ir");
+    const gutter = document.createElement("div");
+    gutter.id = "numbers";
+    gutter.setAttribute("aria-hidden", "true");
+    sourcePane.append(gutter);
+
+    // 只渲染当前可见的行号，滚动不重建整篇源码。
+    function numbers() {
+        if (sourcePane.hidden) return;
+        const style = getComputedStyle(area);
+        const line = parseFloat(style.lineHeight);
+        const first = Math.floor(area.scrollTop / line);
+        const height = Math.ceil(area.clientHeight / line) + 1;
+        gutter.style.top = (parseFloat(style.paddingTop) - area.scrollTop % line) + "px";
+        gutter.textContent = Array.from({length: Math.min(height, lineCount - first)},
+            (_, i) => first + i + 1).join("\n");
+    }
+    let lineCount = 1;
+
+    // 组字、撤销和粘贴都通过相同的输入事件更新源码行数。
+    function countLines() {
+        lineCount = 1 + (area.value.match(/\n/g) || []).length;
+        numbers();
+    }
+    area.addEventListener("input", countLines);
+    area.addEventListener("scroll", numbers);
+    new ResizeObserver(numbers).observe(area);
+
+    // IR 使用渲染文本节点的 UTF-16 位置，避免将隐藏语法的长度混入源码选区。
+    function renderedPosition() {
+        const selection = getSelection();
+        if (!selection.rangeCount || !pre.contains(selection.anchorNode)
+            || !pre.contains(selection.focusNode)) return positions.get("ir")?.selection ?? null;
+        const range = selection.getRangeAt(0);
+        const prefix = document.createRange();
+        prefix.selectNodeContents(pre);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        const start = prefix.toString().length;
+        return [start, start + range.toString().length];
+    }
+
+    // 仅维护当前可见模式对应的布局，不推进编辑序号。
+    function remember() {
+        const state = sourcePane.hidden
+            ? {mode: "ir", selection: renderedPosition(), scroll: Math.round(reader.scrollTop)}
+            : {mode: "source", selection: position(), scroll: Math.round(area.scrollTop)};
+        positions.set(state.mode, state);
+        return state;
+    }
+
+    // 对变短或已改变的文本安全回退，禁止将光标放入代理对中间。
+    function restorePosition(mode) {
+        const state = positions.get(mode);
+        if (!state) return;
+        const range = state.selection;
+        if (mode === "source") {
+            if (range && validPosition(area.value, range)) area.setSelectionRange(...range);
+            area.scrollTop = state.scroll;
+        } else {
+            if (range && validPosition(pre.textContent, range)) {
+                const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+                const points = [];
+                let offset = 0;
+                for (let node = walker.nextNode(); node && points.length < 2; node = walker.nextNode()) {
+                    while (points.length < 2 && range[points.length] <= offset + node.length) {
+                        points.push([node, range[points.length] - offset]);
+                    }
+                    offset += node.length;
+                }
+                if (points.length === 2) getSelection().setBaseAndExtent(...points[0], ...points[1]);
+            }
+            reader.scrollTop = state.scroll;
+        }
+    }
 
     // 仅在无损或只增加一个末尾换行的情况下进入 IR，特殊块保留原文并提示。
     function display(useSource) {
@@ -96,23 +179,48 @@ async function start(bridge, config) {
             fallback = baseline !== text && baseline !== text + "\n";
         }
         useSource ||= fallback;
-        if (useSource) source.setValue(text, true);
+        if (useSource && area.value !== text) {
+            source.setValue(text, true);
+            area.value = text;
+        }
         sourcePane.hidden = !useSource;
         irPane.hidden = useSource;
         rendered.setAttribute("aria-pressed", String(!useSource));
         plain.setAttribute("aria-pressed", String(useSource));
+        if (useSource) countLines();
+        restorePosition(useSource ? "source" : "ir");
         notice.textContent = fallback ? language.fallback : language.session;
     }
 
-    // 等待当前序号的 Python 确认再切换。组字或确认期间发生新编辑时保持原视图。
+    // 只在无损显示完成后报告实际模式，程序化载入期间的回调不能标脏。
+    function present(useSource) {
+        displaying = true;
+        try {
+            display(useSource);
+            send("viewport", remember());
+        } finally {
+            displaying = false;
+        }
+    }
+
+    // 组字时延后切换；切换前等待最新缓冲确认，旧确认不得覆盖更新的模式意图。
     async function switchMode(useSource) {
+        const intent = ++switching;
         if (composing) {
+            pendingMode = useSource;
             notice.textContent = language.composing;
             return;
         }
+        pendingMode = null;
         if (useSource === !sourcePane.hidden || !capture()) return;
         const seq = session.edit_seq;
-        if (await confirmation && seq === session.edit_seq && !composing) display(useSource);
+        if (acknowledged !== seq && !(await confirmation)) return;
+        if (intent !== switching || seq !== session.edit_seq || composing) {
+            if (intent === switching) notice.textContent = language.rejected;
+            return;
+        }
+        remember();
+        present(useSource);
     }
 
     // 所有命令先校验版本、当前序号和精确的字段集合，再交给固定分支。
@@ -122,7 +230,8 @@ async function start(bridge, config) {
         switch (command.kind) {
             case "load":
                 session.markdown = command.markdown;
-                display(false);
+                if (command.viewport) positions.set(command.viewport.mode, command.viewport);
+                present(command.viewport?.mode === "source");
                 session.loaded = true;
                 rendered.disabled = plain.disabled = false;
                 send("diagnostic", {code: "EditorReady"});
@@ -130,7 +239,8 @@ async function start(bridge, config) {
             case "flush":
                 session.request = command.request_id;
                 if (capture() && command.edit_seq === session.edit_seq) {
-                    send("flush_result", {request_id: session.request,
+                    send("viewport", remember());
+                    send("flush_result", {request_id: command.request_id,
                         markdown: session.markdown, position: position()});
                 }
                 break;
@@ -157,7 +267,26 @@ async function start(bridge, config) {
     rendered.onclick = () => switchMode(false);
     plain.onclick = () => switchMode(true);
     document.addEventListener("compositionstart", () => { composing = true; }, true);
-    document.addEventListener("compositionend", () => { composing = false; }, true);
+    document.addEventListener("compositionend", () => {
+        composing = false;
+        // 等编辑控件处理完最后一个输入事件，再读取已提交文字。
+        setTimeout(() => {
+            if (composing) return;
+            capture();
+            if (pendingMode !== null) switchMode(pendingMode);
+        }, 0);
+    }, true);
+    // 记录滚动和光标移动供正常退出恢复，关页前另有强制刷新。
+    let viewportTimer;
+    function scheduleViewport() {
+        clearTimeout(viewportTimer);
+        viewportTimer = setTimeout(() => {
+            if (session.loaded && !composing && !displaying) send("viewport", remember());
+        }, 100);
+    }
+    document.addEventListener("selectionchange", scheduleViewport);
+    reader.addEventListener("scroll", scheduleViewport);
+    area.addEventListener("scroll", scheduleViewport);
     // 禁止绕过适配器的模式快捷键、富文本粘贴、拖入文件及页面内导航。
     document.addEventListener("keydown", event => {
         if (event.ctrlKey && event.altKey && /^Digit[789]$/.test(event.code)) {

@@ -134,3 +134,15 @@ def test_vendor_manifest(tmp_path):
     (tmp_path / "vendor.lock.json").write_text(json.dumps(lock), encoding="utf-8")
     with pytest.raises(ValueError, match="vendor_integrity"):
         resources(tmp_path)
+
+
+# 当前模式只随有效信封改变，位置变化不应推进编辑版本。
+def test_viewport_guard(bridge):
+    assert bridge.post(encode(kind="ready"))
+    assert bridge.post(encode(**SAMPLE["changed"]))
+    view = SAMPLE["viewport"]
+    assert bridge.post(encode(kind="viewport", edit_seq=1, **view))
+    for change in (dict(mode="sv"), dict(selection=[2, 3]), dict(scroll=True), dict(extra=True)):
+        assert not bridge.post(encode(kind="viewport", edit_seq=1, **{**view, **change}))
+    assert bridge.viewport == view and bridge.edit_seq == 1 and bridge.dirty
+    assert not bridge.post(encode(kind="viewport", **view))
