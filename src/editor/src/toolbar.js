@@ -23,7 +23,8 @@ function makeToolbar(run, focus) {
     const languages = ["cpp", "c", "python", "javascript", "sql", "bash", "cmake", "json", "xml", "yaml"];
     const menus = {
         headings: [["paragraph", "正文"], ...headings],
-        code: [["code:", "纯文本"], ...languages.map(lang => ["code:" + lang, lang])],
+        code: [["copyCode", "复制当前代码块"], ["toggleNumbers", "切换行号"],
+            ["code:", "纯文本"], ...languages.map(lang => ["code:" + lang, lang])],
         table: [["table", "插入表格"], ["table:addRow", i.insertRowBelow], ["table:addColumn", i.insertColumnRight],
             ["table:deleteRow", i["delete-row"]], ["table:deleteColumn", i["delete-column"]],
             ["table:left", i.alignLeft], ["table:center", i.alignCenter], ["table:right", i.alignRight]],

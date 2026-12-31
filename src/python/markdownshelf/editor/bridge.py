@@ -75,6 +75,8 @@ class EditorBridge(QObject):
     edited = Signal(int)
     # 刷新结果已与内存正文和序号比对，供工作区切换使用。
     confirmed = Signal(int)
+    # 仅允许复制当前已确认缓冲内的纯文本，页面没有剪贴板读取权限。
+    copy_requested = Signal(str)
     # 已校验的当前模式、滚动位置和可空的 UTF-16 选区。
     viewport: dict
     # 已载入可见编辑区后才允许工作区切换。
@@ -237,6 +239,12 @@ class EditorBridge(QObject):
         if kind == "viewport" and valid_view(event, self.markdown):
             self.viewport = event
             self.loaded = True
+            return True
+        if kind == "copy_code" and event.keys() == {"text"}:
+            text = event["text"]
+            if not self.loaded or not text or not _valid_body(text) or text not in self.markdown:
+                return False
+            self.copy_requested.emit(text)
             return True
         if kind == "diagnostic" and event.keys() == {"code"}:
             if event["code"] not in ("EditorReady", "EditorLoadFailed", "BridgeRejected"):

@@ -3,6 +3,8 @@
   "archive": "https://registry.npmjs.org/vditor/-/vditor-4.0.1.tgz",
   "archive_sha256": "b72767473a6220c0363abda5845a21762574190a247d07f27281caa07f66745b",
   "sha256": {
+    "highlight-LICENSE": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490",
+    "vditor/dist/js/highlight.min.js": "3555e3c33b8a64ec89c94de41a3faeeee45c31e9ed904003f6ebd75419bc08d0",
     "apache-2.0-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "lute-LICENSE": "5a36a4ef787bb02ae700b92030d98411736c5ec3879b75b03fa839b415d1b7d0",
     "vditor/dist/css/content-theme/dark.css": "79529741d2e94b6dd3dd72bc660f91497127188c8d2aa5bffd28fdbb60b9c7c9",

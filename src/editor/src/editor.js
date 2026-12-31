@@ -1,9 +1,5 @@
 "use strict";
 
-// 样机遇到原始 HTML、脚本或内联数据时只显示源码，避免将其作为页面内容解释。
-function requiresSource(markdown) {
-    return /<|(?:javascript|vbscript|data|file)\s*:/i.test(markdown);
-}
 
 // 两个视图只使用本地脚本与样式，源码实例仅呈现 sv 文本框。
 function createEditor(id, mode, language, input) {
@@ -83,6 +79,7 @@ async function start(bridge, config) {
         previousView = null;
         redo.length = 0;
         publish(text);
+        codeBlocks.schedule();
         return true;
     }
 
@@ -112,6 +109,7 @@ async function start(bridge, config) {
     gutter.id = "numbers";
     gutter.setAttribute("aria-hidden", "true");
     sourcePane.append(gutter);
+    const codeBlocks = codePresentation({reader, pre, sourcePane, area, gutter, send, notice});
 
     // 只渲染当前可见的行号，滚动不重建整篇源码。
     function numbers() {
@@ -185,7 +183,7 @@ async function start(bridge, config) {
     // 仅在无损或只增加一个末尾换行的情况下进入 IR，特殊块保留原文并提示。
     function display(useSource) {
         const text = session.markdown;
-        let fallback = !useSource && requiresSource(text);
+        let fallback = !useSource && needsPlainView(text, ir.vditor.lute);
         if (!useSource && !fallback) {
             ir.setValue(text, true);
             // Lute 在任务框后已补一个语法空格，移除 DOM 中重复的首空格。
@@ -206,6 +204,7 @@ async function start(bridge, config) {
         rendered.setAttribute("aria-pressed", String(!useSource));
         plain.setAttribute("aria-pressed", String(useSource));
         if (useSource) countLines();
+        codeBlocks.render();
         restorePosition(useSource ? "source" : "ir");
         notice.textContent = fallback ? language.fallback : (language.session === "本地文档" ? "" : language.session);
     }
@@ -237,7 +236,7 @@ async function start(bridge, config) {
 
     // 仅对本次生成的表格应用锁定版 Lute 的列宽规则，让 IR 无需改写相邻原文。
     function canonicalTable(block) {
-        if (!sourcePane.hidden || requiresSource(block)) return block;
+        if (!sourcePane.hidden || needsPlainView(block, ir.vditor.lute)) return block;
         const lute = ir.vditor.lute;
         const result = lute.VditorIRDOM2Md(lute.Md2VditorIRDOM(block)).trimEnd();
         return result.startsWith("|") && result.endsWith("|") ? result : block;
@@ -269,6 +268,10 @@ async function start(bridge, config) {
     function execute(command) {
         if (!session.loaded || composing || !capture()) return;
         const view = remember();
+        if (command === "toggleNumbers" || command === "copyCode") {
+            codeBlocks.command(command);
+            return;
+        }
         const current = {text: session.markdown, view};
         previousView = null;
         if (command === "undo" || command === "redo") {

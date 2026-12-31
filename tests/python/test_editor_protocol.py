@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 from uuid import UUID
 
@@ -104,6 +105,21 @@ def test_flush_and_close(bridge):
     assert not bridge.post(encode(kind="changed", edit_seq=3, markdown="迟到", position=None))
 
 
+# 复制只能分发当前已加载缓冲中的原文。旧序号、其他内容和扩展字段都被拒绝。
+def test_copy_guard(bridge):
+    seen = []
+    bridge.copy_requested.connect(seen.append)
+    assert bridge.post(encode(kind="ready"))
+    assert bridge.post(encode(**SAMPLE["changed"]))
+    copy = SAMPLE["copy_code"]
+    assert not bridge.post(encode(**copy))
+    assert bridge.post(encode(kind="viewport", edit_seq=1, **SAMPLE["viewport"]))
+    for change in ({"edit_seq": 0}, {"text": "其他"}, {"path": "file"}, {"text": ""}):
+        assert not bridge.post(encode(**{**copy, **change}))
+    assert bridge.post(encode(**copy))
+    assert seen == [copy["text"]] and bridge.edit_seq == 1
+
+
 # 主题不改变正文，未知诊断和包含原始内容的附加字段一律拒绝。
 def test_theme_and_diagnostics(bridge):
     assert bridge.post(encode(kind="ready"))
@@ -130,7 +146,7 @@ def test_vendor_manifest(tmp_path):
     from markdownshelf.editor.resources import EDITOR_FILES
     for name in EDITOR_FILES:
         (tmp_path / "src" / name).write_bytes(b"")
-    (tmp_path / "vendor").mkdir()
+    shutil.copytree(vendor, tmp_path / "vendor")
     (tmp_path / "vendor/apache-2.0-LICENSE").write_bytes(b"bad")
     (tmp_path / "vendor.lock.json").write_text(json.dumps(lock), encoding="utf-8")
     with pytest.raises(ValueError, match="vendor_integrity"):

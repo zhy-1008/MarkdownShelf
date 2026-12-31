@@ -6,6 +6,7 @@
   },
   "viewport": {"mode": "source", "selection": [2, 4], "scroll": 0},
   "body_limit": 1048576,
+  "copy_code": {"kind":"copy_code","edit_seq":1,"text":"📚模板"},
   "markdown": "笔记📚模板",
   "utf8_range": [6, 10],
   "utf16_range": [2, 4],

@@ -60,7 +60,7 @@ section.vditor { border: none; }
 .vditor .vditor-reset a { color: var(--link); }
 ::selection { color: var(--text); background-color: var(--selected); }
 #source { position: relative; overflow: hidden; }
-#source textarea.vditor-sv {
+#source textarea.vditor-sv, #source pre.source-colors {
   box-sizing: border-box;
   padding: 2rem max(3rem, (100% - 48rem) / 2) 2rem max(5rem, (100% - 48rem) / 2) !important;
   white-space: pre;
@@ -92,3 +92,52 @@ section.vditor { border: none; }
 }
 #ir .vditor-reset code { background-color: var(--code) !important; color: var(--link) !important; }
 #ir .vditor-reset [data-block]::before { color: var(--muted); }
+
+/* 高亮范围与选区相互独立，切换明暗主题不重排或替换编辑区。 */
+::highlight(code-keyword) { color: var(--keyword); }
+::highlight(code-string) { color: var(--string); }
+::highlight(code-comment) { color: var(--muted); }
+::highlight(code-identifier) { color: var(--link); }
+#source pre.source-colors {
+  position: absolute; left: 0; top: 0; margin: 0; border: 0; pointer-events: none; overflow: hidden;
+  background: var(--background); color: var(--text); tab-size: 4;
+}
+#source pre.source-colors > span { color: var(--keyword); }
+#source textarea.vditor-sv { tab-size: 4; }
+#source textarea.vditor-sv.colored {
+  background: transparent !important; color: transparent !important; caret-color: var(--focus);
+}
+#source .colored::selection { color: var(--text); background: var(--selected); }
+#source .vditor-content:has(.colored) { background: transparent !important; }
+#ir .vditor-reset [data-type="code-block"] {
+  --code-header: calc(var(--lineHeight) + .85rem);
+  position: relative; box-sizing: border-box; margin: 1.5em 0;
+  background: var(--code); border: 1px solid var(--line); border-radius: .55rem;
+  padding: var(--code-header) 0 0; max-width: 100%;
+}
+#ir .vditor-reset [data-type="code-block"] > span { display: none !important; }
+#ir .vditor-reset [data-type="code-block"] > pre.vditor-ir__marker--pre {
+  display: block !important; padding: .75rem 1.1rem .75rem 3.5rem; margin: 0;
+  border: 0; overflow-x: auto; white-space: pre; box-sizing: border-box; tab-size: 4;
+  font: var(--nav)/var(--lineHeight) Consolas, monospace;
+}
+#ir .vditor-reset [data-type="code-block"].without-numbers > pre.vditor-ir__marker--pre { padding-left: 1rem; }
+#ir .vditor-reset [data-type="code-block"] > pre > code {
+  display: block; color: var(--text) !important; margin: 0; padding: 0; font: inherit;
+  border: 0; white-space: pre; word-break: normal; overflow-wrap: normal; overflow: visible;
+}
+.code-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.code-bar {
+  position: absolute; display: flex; align-items: center; box-sizing: border-box;
+  height: calc(var(--lineHeight) + .85rem); padding: 0 .65rem 0 1rem; color: var(--muted);
+  border-bottom: 1px solid var(--line); font: .9rem "Segoe UI","Microsoft YaHei UI",sans-serif;
+}
+.code-bar > span:first-child { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.code-bar button { pointer-events: auto; padding: .25rem .6rem; font-size: .9em; }
+.code-bar button:hover { color: var(--link); background: var(--selected); }
+.code-bar button[aria-pressed="true"] { background: transparent; }
+.code-bar .copy-code { border-left: 1px solid var(--line); border-radius: 0; }
+.code-numbers {
+  position: absolute; top: calc(100% + .75rem + 2px); left: .2rem; width: 2.3rem; text-align: right;
+  white-space: pre; color: var(--muted); font: var(--nav)/var(--lineHeight) Consolas, monospace;
+}

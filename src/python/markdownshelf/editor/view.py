@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from ..app.diagnostics import EventLogger
 from ..i18n import LOCALE
@@ -86,10 +86,16 @@ class EditorView(QWebEngineView):
         channel = QWebChannel(page)
         self.bridge = EditorBridge(channel, doc_uuid or uuid4(), generation, markdown, logger, themes,
                                    mode=mode, selection=selection, scroll=scroll, managed=managed)
+        self.bridge.copy_requested.connect(self._copy)
         channel.registerObject("editor", self.bridge)
         page.setWebChannel(channel)
         self.setPage(page)
         self.load(ENTRY)
+
+    # 后台标签页不改写剪贴板；只接收本页已校验的代码纯文本。
+    def _copy(self, text):
+        if self.isVisible() and self.isActiveWindow():
+            QApplication.clipboard().setText(text)
 
     # 统一拒绝下载，即使请求使用本地协议。
     @staticmethod

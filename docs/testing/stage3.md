@@ -32,3 +32,4 @@ git diff --cached --check
 | P3.11 正式保存、脏状态及关闭保护 | T04 | 51 | 195 | [讲解](../development/P3.11_saving.md) · [验证](../testing/P3.11_saving.md) |
 | P3.12 草稿持久化与崩溃恢复 | T04 | 53 | 202 | [讲解](../development/P3.12_drafts.md) · [验证](../testing/P3.12_drafts.md) |
 | P3.13 Markdown 工具栏和基础格式命令 | T03 | 53 | 209 | [讲解](../development/P3.13_formatting.md) · [验证](../testing/P3.13_formatting.md) |
+| P3.14 增强代码块 | T03 | 53 | 213 | [讲解](../development/P3.14_code_blocks.md) · [验证](../testing/P3.14_code_blocks.md) |
