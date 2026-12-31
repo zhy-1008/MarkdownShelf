@@ -439,7 +439,8 @@ DocumentPage Document::list(ListQuery query) {
 
 // 明确写入目标状态，调用方重复发送同一批命令不会反转既有收藏。
 BatchResult Document::mutate_batch(std::vector<std::string> uuids, std::string action,
-                                   std::optional<bool> value, std::optional<Id> expected_epoch) {
+                                   std::optional<bool> value, std::optional<Id> expected_epoch,
+                                   std::optional<std::string> category_uuid) {
     const std::set<std::string> selection(uuids.begin(), uuids.end());
     return detail::transact(
         session_, true,
@@ -447,11 +448,17 @@ BatchResult Document::mutate_batch(std::vector<std::string> uuids, std::string a
         [&](db::Connection &db) {
             BatchResult result{};
             std::vector<detail::ActiveDocument> documents;
+            const bool moving = action == "move";
+            std::optional<Id> category;
             try {
-                if (action != "favorite" || !value.has_value()) {
+                if (moving ? value.has_value()
+                           : (action != "favorite" || !value || category_uuid)) {
                     throw LibraryError(Code::invalid_input, "document.invalid_action");
                 }
                 detail::check_epoch(db, expected_epoch);
+                if (moving && category_uuid) {
+                    category = detail::entity_id(db, *category_uuid, true);
+                }
                 documents = detail::active_documents(db, selection);
             } catch (const LibraryError &error) {
                 if (error.code() != Code::invalid_input && error.code() != Code::not_found) {
@@ -464,25 +471,38 @@ BatchResult Document::mutate_batch(std::vector<std::string> uuids, std::string a
                 result.content_epoch = detail::epoch(db);
                 return result;
             }
-            auto update = db.prepare("UPDATE documents SET favorite=? WHERE id=? "
-                                     "AND deleted_at IS NULL RETURNING id");
+            auto update = db.prepare(moving ? "UPDATE documents SET category_id=? WHERE id=? AND "
+                                              "deleted_at IS NULL RETURNING id"
+                                            : "UPDATE documents SET favorite=? WHERE id=? AND "
+                                              "deleted_at IS NULL RETURNING id");
+            std::vector<Id> affected;
             for (const auto &doc : documents) {
-                if (doc.favorite == *value) {
+                if (moving ? doc.category_id == category : doc.favorite == *value) {
                     result.unchanged_uuids.push_back(doc.uuid);
                     continue;
                 }
-                update.bind_int64(1, *value ? 1 : 0);
+                if (!moving) {
+                    update.bind_int64(1, *value ? 1 : 0);
+                } else if (category) {
+                    update.bind_int64(1, *category);
+                } else {
+                    update.bind_null(1);
+                }
                 update.bind_int64(2, doc.id);
                 if (!update.step()) {
-                    throw LibraryError(Code::integrity_failed, "document.favorite_failed");
+                    throw LibraryError(Code::integrity_failed, moving ? "document.move_failed"
+                                                                      : "document.favorite_failed");
                 }
                 update.step();
                 update.reset();
                 result.changed_uuids.push_back(doc.uuid);
+                if (moving) {
+                    affected.push_back(doc.id);
+                }
             }
-            // 收藏影响列表范围，但不参与四列搜索投影。
+            // 收藏仅改变范围，移动还要在同一事务重算分类路径和重建追补。
             result.content_epoch =
-                result.changed_uuids.empty() ? detail::epoch(db) : detail::changed(db);
+                result.changed_uuids.empty() ? detail::epoch(db) : detail::changed(db, affected);
             return result;
         });
 }

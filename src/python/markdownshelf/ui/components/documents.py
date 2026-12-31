@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
 
@@ -58,7 +58,7 @@ class DocumentDelegate(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(t["selected" if selected else "hover"]))
             p.drawRoundedRect(rect.adjusted(1, 2, -1, -2), t["radius"], t["radius"])
-        if option.state & state.State_HasFocus:
+        if option.state & state.State_HasFocus or (view.multi and selected):
             p.setPen(QPen(QColor(t["focus"]), t["ring"]))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(rect.adjusted(2, 2, -2, -2), t["radius"], t["radius"])
@@ -69,6 +69,14 @@ class DocumentDelegate(QStyledItemDelegate):
             self._card(p, item, t, rect.width(), category)
         else:
             self._row(p, item, t, rect.width(), category, selected)
+        if view.multi:
+            size = t["lineHeight"]
+            check = QRect(t["xs"], t["xs"] if view.grid else (rect.height() - size) // 2, size, size)
+            p.setPen(QPen(QColor(t["focus"] if selected else t["muted"]), t["border"]))
+            p.setBrush(QColor(t["selected"] if selected else t["background"]))
+            p.drawRoundedRect(check, t["xs"], t["xs"])
+            if selected:
+                p.drawText(check, Qt.AlignmentFlag.AlignCenter, "✓")
         p.restore()
 
     # 封面右侧显示标题、两行摘要、标签和分类时间；空正文使用中文空态。
@@ -106,7 +114,8 @@ class DocumentDelegate(QStyledItemDelegate):
         a, b, c, d = columns(width)
         height, pad = t["row"], t["pad"]
         color = COVERS[cover_key(item)[0]][0] if self.parent().themes.current.theme_id == "light" else t["link"]
-        icon("document", color).paint(p, QRect(pad, (height - t["icon"]) // 2, t["icon"], t["icon"]))
+        if not self.parent().multi:
+            icon("document", color).paint(p, QRect(pad, (height - t["icon"]) // 2, t["icon"], t["icon"]))
         text(p, QRect(a, 0, b - a - pad * 2, height), item.title, t["text"], t["nav"], selected)
         if item.favorite:
             text(p, QRect(b - pad * 2, 0, pad * 2, height), "★", t["star"], t["body"])
@@ -123,6 +132,14 @@ class Documents(QListView):
     tag_activated = Signal(str)
     # 只为可见行保存可聚焦控件，按文档和标签身份复用。
     links: dict
+    # 显式多选模式使普通单击也能反选。
+    multi: bool
+    # 连选起点随模型重置和 Esc 清除。
+    anchor: int | None
+    # 选择筛选范围内尚未装入的文档。
+    all_requested = Signal()
+    # 退出批量命令栏。
+    cleared = Signal()
     # 当前是否按多列排列。
     grid: bool
     # 仅在绘制时读取最新主题。
@@ -134,6 +151,9 @@ class Documents(QListView):
         self.themes, self.grid = themes, True
         self.setAccessibleName(self.tr("书架"))
         self.links = {}
+        self.multi, self.anchor = False, None
+        self.setSelectionMode(QListView.SelectionMode.ExtendedSelection)
+        model.modelReset.connect(self.reset_selection)
         self.setModel(model)
         self.setItemDelegate(DocumentDelegate(self))
         self.setFlow(QListView.Flow.LeftToRight)
@@ -220,13 +240,49 @@ class Documents(QListView):
         super().resizeEvent(event)
         self.setGridSize(self.cell() if self.grid else QSize())
 
-    # 只处理书架自身有焦点的回车和退出键。
+    # 主动重置原生选择与连选锚点，取消尚未完成的全选。
+    def reset_selection(self):
+        self.multi, self.anchor = False, None
+        self.selectionModel().clear()
+        self.cleared.emit()
+        self.viewport().update()
+
+    # 多选按钮和 Ctrl 点击进入同一模式，Shift 按模型的逻辑次序连续选择。
+    def mousePressEvent(self, event):
+        index = self.indexAt(event.position().toPoint())
+        if event.button() != Qt.MouseButton.LeftButton or not index.isValid():
+            return super().mousePressEvent(event)
+        flags = QItemSelectionModel.SelectionFlag
+        ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if not self.multi and not ctrl and not shift:
+            self.anchor = index.row()
+            return super().mousePressEvent(event)
+        self.multi = True
+        selection = self.selectionModel()
+        if shift:
+            if self.anchor is None:
+                self.anchor = self.currentIndex().row() if self.currentIndex().isValid() else index.row()
+            first, last = sorted((self.anchor, index.row()))
+            block = QItemSelection(self.model().index(first), self.model().index(last))
+            selection.select(block, flags.Select if ctrl else flags.ClearAndSelect)
+        else:
+            self.anchor = index.row()
+            selection.select(index, flags.Toggle)
+        selection.setCurrentIndex(index, flags.NoUpdate)
+        self.viewport().update()
+        event.accept()
+
+    # 全选交给控制器补齐分页；文本框和弹窗的快捷键不经过此视图。
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self.clearSelection()
-            self.setCurrentIndex(self.model().index(-1))
+            self.reset_selection()
+        elif event.key() == Qt.Key.Key_A and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
+            self.all_requested.emit()
         elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.currentIndex().isValid():
                 self.opened.emit(self.currentIndex().data(Qt.ItemDataRole.UserRole).uuid)
         else:
             super().keyPressEvent(event)
+            if not event.modifiers() and self.currentIndex().isValid():
+                self.anchor = self.currentIndex().row()

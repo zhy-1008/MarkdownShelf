@@ -144,6 +144,16 @@ class Shelf(QWidget):
     shelf: QWidget
     # 标签结果的独立返回入口。
     back: Button
+    # 正常工具栏与多选操作栏互斥。
+    actions: QWidget
+    # 多选状态和命令只在书架显示。
+    batch: QWidget
+    # 显示实际选择数。
+    selected: QLabel
+    # 按命令名保存批量按钮。
+    commands: dict
+    # 显示多选操作栏。
+    multiple: Button
     # 当前范围名称。
     title: QLabel
     # 列表表头。
@@ -218,7 +228,22 @@ class Shelf(QWidget):
         self.order = Button(self.tr("最近修改"), "flat", "sort")
         self.modes = [Button(title, "flat", glyph, compact=True) for title, glyph in (
             (self.tr("网格"), "grid"), (self.tr("列表"), "list"))]
-        main.addWidget(self._actions())
+        self.actions = self._actions()
+        main.addWidget(self.actions)
+        self.batch = bar(self.tr("批量操作"))
+        self.batch.setProperty("panel", "selection")
+        self.selected = label("", "subtitle")
+        self.commands = {}
+        for key, title in (("clear", self.tr("取消多选")), ("all", self.tr("全选")),
+                           ("move", self.tr("移动分类")), ("tags", self.tr("编辑标签")),
+                           ("favorite", self.tr("加入收藏"))):
+            button = Button(title, "flat", "close", compact=True) if key == "clear" else Button(title, "flat")
+            self.commands[key] = button
+            self.batch.layout().addWidget(button)
+            if key == "clear":
+                self.batch.layout().addWidget(self.selected, 1)
+        main.addWidget(self.batch)
+        self.batch.hide()
         self.view = Documents(model, themes)
         self.header = Header(self.view)
         main.addWidget(self.header)
@@ -291,6 +316,8 @@ class Shelf(QWidget):
         self.filters.setCheckable(True)
         self.filters.clicked.connect(lambda: self.filters.toggle())
         self.filters.clicked.connect(self.filter_requested)
+        self.multiple = Button(self.tr("多选"), "flat")
+        line.addWidget(self.multiple)
         line.addWidget(self.filters)
         line.addWidget(self.order)
         for i, button in enumerate(self.modes):

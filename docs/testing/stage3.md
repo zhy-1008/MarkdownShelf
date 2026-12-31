@@ -25,3 +25,4 @@ git diff --cached --check
 | P3.4 网格/列表书架与侧栏导航 | T02 | 48 | 157 | [讲解](../development/P3.4_shelf.md) · [验证](../testing/P3.4_shelf.md) |
 | P3.5 独立标签管理页 | T15 | 49 | 166 | [讲解](../development/P3.5_tags.md) · [验证](../testing/P3.5_tags.md) |
 | P3.6 文档标签选择器及卡片、属性页标签导航 | T15 | 49 | 171 | [讲解](../development/P3.6_picker.md) · [验证](../testing/P3.6_picker.md) |
+| P3.7 书架多选与批量管理命令 | T02 | 50 | 176 | [讲解](../development/P3.7_batch.md) · [验证](../testing/P3.7_batch.md) |

@@ -194,10 +194,11 @@ class Document {
                                   std::vector<std::string> add_tag_uuids = {},
                                   std::vector<std::string> remove_tag_uuids = {},
                                   std::optional<std::int64_t> expected_epoch = {});
-    // 以 favorite 和布尔目标值批量设置收藏，可校验选择版本。非法输入返回未改清单，写失败抛错。
+    // favorite 传布尔值，move 传目标分类（空为未分类）。版本失效返回未改清单，写失败抛错。
     BatchResult mutate_batch(std::vector<std::string> uuids, std::string action,
                              std::optional<bool> value = {},
-                             std::optional<std::int64_t> expected_epoch = {});
+                             std::optional<std::int64_t> expected_epoch = {},
+                             std::optional<std::string> category_uuid = {});
 
   private:
     // 借用所属会话，禁止绕过会话守护直接访问库文件。

@@ -70,6 +70,8 @@ class ShelfController(QObject):
     history: list
     # 进入独立标签结果前的浏览位置，按点击顺序返回。
     sources: list
+    # 请求全选时冻结范围与内容版本，不能自动扩大到新版本。
+    selecting: tuple | None
     # 最近一次写入的反馈，在书架刷新后显示。
     feedback: str
     # 当前历史位置。
@@ -102,6 +104,7 @@ class ShelfController(QObject):
         self.generation = self.nav_generation = self.position = 0
         self.epoch = -1
         self.reading, self.closed = None, False
+        self.selecting = None
         self.pending, self.temporary, self.categories, self.tags = {}, {}, {}, {}
         self.history, self.sources, self.feedback = [], [], ""
         page.history[0].setEnabled(False)
@@ -122,6 +125,13 @@ class ShelfController(QObject):
         page.history[1].clicked.connect(lambda: self.go(1))
         page.view.selectionModel().selectionChanged.connect(self.selection)
         page.view.verticalScrollBar().valueChanged.connect(self.more)
+        page.view.cleared.connect(self.cancel_selection)
+        page.multiple.clicked.connect(self.multi)
+        page.view.all_requested.connect(self.select_all)
+        page.commands["clear"].clicked.connect(page.view.reset_selection)
+        page.commands["all"].clicked.connect(self.select_all)
+        for command in ("move", "favorite", "tags"):
+            page.commands[command].clicked.connect(lambda _, key=command: self.batch(key))
         page.view.opened.connect(self.open_document)
         page.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         page.view.customContextMenuRequested.connect(self.document_menu)
@@ -405,6 +415,8 @@ class ShelfController(QObject):
         if scope.kind == "recent" and temp is None:
             temp = ("last_read_at", "desc")
         if not cursor:
+            self.selecting = None
+            self.page.view.reset_selection()
             self.page.order.setEnabled(False)
 
         # 分类继承关系由核心解析，虚拟范围不带真实分类 UUID。
@@ -432,7 +444,7 @@ class ShelfController(QObject):
             elif scope.kind == "tag":
                 title = ""
             else:
-                title = self.page.nav.buttons[scope].accessibleName()
+                title = self.page.nav.buttons[Scope(scope.kind)].accessibleName()
             if scope.tags:
                 title = (title + "  " if title else "") + " + ".join("# " + self.tags[k].name for k in scope.tags)
             self.page.title.setText(title)
@@ -445,7 +457,9 @@ class ShelfController(QObject):
                 self.page.view.scrollToTop()
                 self.selection()
             self.reading = None
-            if self.initial:
+            if self.selecting:
+                self.select_all()
+            elif self.initial:
                 self._restore_anchor()
             self.window.statusBar().showMessage(self.feedback or self.tr("已就绪"))
             self.feedback = ""
@@ -456,6 +470,9 @@ class ShelfController(QObject):
                 return
             self.reading = None
             self.page.order.setEnabled(True)
+            if self.selecting:
+                self.page.view.reset_selection()
+                self.feedback = self.tr("全选已取消，请刷新后重试。")
             if cursor and error and error.message_key == "document.stale_cursor":
                 self._load()
                 return
@@ -511,10 +528,100 @@ class ShelfController(QObject):
         self.submit(self.tr("保存分类排序"), lambda: service.set_category_sort(scope.uuid, SortSpec(key, direction)),
                     saved, write=True, failed=lambda _: self.page.order.setEnabled(True))
 
-    # 选择只展示摘要，清空选择时右侧同步回到空态。
+    # 进入多选时允许保留已有单项并将键盘焦点交还书架。
+    def multi(self):
+        self.page.view.multi = True
+        self.page.view.setFocus()
+        self.page.view.viewport().update()
+        self.selection()
+
+    # 清除连选锚点后不得由下一页回包重新选中。
+    def cancel_selection(self):
+        self.selecting = None
+        self.selection()
+
+    # 分页沿同一核心游标前进，末页到达再一次选中整个模型。
+    def select_all(self):
+        if self.displayed != self.scope or not self.model.items:
+            return
+        marker = self.scope, self.model.epoch
+        if self.selecting and self.selecting != marker:
+            self.page.view.reset_selection()
+            return
+        self.selecting = marker
+        self.multi()
+        if self.model.cursor:
+            if not self.reading:
+                self._load(self.model.cursor)
+            return
+        self.selecting = None
+        self.page.view.selectAll()
+        self.selection()
+
+    # 多选不展示任意一篇的属性。混合收藏时提供统一设置和显式取消。
     def selection(self, *args):
-        rows = self.page.view.selectedIndexes()
-        self.page.details.show_item(rows[0].data(Qt.ItemDataRole.UserRole) if rows else None)
+        page = self.page
+        rows = page.view.selectedIndexes()
+        count = len(rows)
+        if count > 1:
+            page.view.multi = True
+        page.actions.setVisible(not page.view.multi)
+        page.batch.setVisible(page.view.multi)
+        page.selected.setText(self.tr("正在全选…") if self.selecting else self.tr("已选 {} 篇").format(count))
+        for key in ("move", "tags", "favorite"):
+            page.commands[key].setEnabled(bool(count) and not self.selecting)
+        favorites = sum(self.model.items[r.row()].favorite for r in rows)
+        page.commands["favorite"].setText(self.tr("取消收藏") if favorites == count else
+                                          self.tr("收藏选项") if favorites else self.tr("加入收藏"))
+        page.details.show_item(rows[0].data(Qt.ItemDataRole.UserRole) if count == 1 else None)
+
+    # 冻结文档和版本后再打开表单，提交只读取纯值。写事务同时校验全选版本。
+    def batch(self, action):
+        page = self.page
+        if self.selecting or self.displayed != self.scope:
+            return
+        items = [self.model.items[r.row()] for r in page.view.selectedIndexes()]
+        if not items:
+            return
+        epoch = self.model.epoch
+        if action == "tags":
+            self.edit_tags(items, epoch)
+            return
+        ids = [item.uuid for item in items]
+        docs, category, value = self.docs, None, None
+        if action == "move":
+            dialog = Dialog(self.window, self.tr("移动 {} 篇文档").format(len(ids)), self.tr("移动"))
+            box = self.category_box()
+            dialog.body.addWidget(box)
+            accepted = dialog.exec()
+            category = box.currentData()
+            dialog.deleteLater()
+            if not accepted:
+                return
+        else:
+            value = not all(item.favorite for item in items)
+            if value and any(item.favorite for item in items):
+                button = page.commands[action]
+                popup = menu(button, self.tr("收藏选项"))
+                add = popup.addAction(self.tr("全部加入收藏"))
+                popup.addAction(self.tr("全部取消收藏"))
+                choice = popup.exec(button.mapToGlobal(button.rect().bottomLeft()))
+                popup.deleteLater()
+                if not choice:
+                    return
+                value = choice == add
+
+        # 预检拒绝是普通返回值，须和异常回滚一样保留选择并展示原因。
+        def saved(result):
+            if result.error:
+                self.rejected(len(ids), result.error)
+                return
+            self.feedback = self.tr("已更改 {} 篇，{} 篇无需更改").format(
+                len(result.changed_uuids), len(result.unchanged_uuids))
+            self._load()
+
+        self.submit(self.tr("批量管理"), lambda: docs.mutate_batch(ids, action, value, epoch, category),
+                    saved, write=True, failed=lambda error: self.rejected(len(ids), error))
 
     # 上下文菜单可在右栏关闭时直接设置收藏。
     def document_menu(self, point):
@@ -600,11 +707,8 @@ class ShelfController(QObject):
             reason = self.tr("文档库已更改，请刷新并重新选择")
         self.window.statusBar().showMessage(self.tr("{} 篇未更改，{}").format(count, reason))
 
-    # 新建同时传入可选分类与标签，避免创建后第二次写入失败。
-    def create(self):
-        dialog = Dialog(self.window, self.tr("新建文档"), self.tr("创建文档"))
-        title = field(self.tr("文档标题"))
-        dialog.body.addWidget(title)
+    # 新建和批量移动按同一分类路径选择，空项代表未分类。
+    def category_box(self):
         category = QComboBox()
         category.setAccessibleName(self.tr("分类"))
         category.addItem(self.tr("未分类"), None)
@@ -613,6 +717,14 @@ class ShelfController(QObject):
             paths[item.uuid] = paths.get(item.parent_uuid, "") + item.name + " / "
             category.addItem(paths[item.uuid][:-3], item.uuid)
         category.setCurrentIndex(max(0, category.findData(self.scope.uuid)))
+        return category
+
+    # 新建同时传入可选分类与标签，避免创建后第二次写入失败。
+    def create(self):
+        dialog = Dialog(self.window, self.tr("新建文档"), self.tr("创建文档"))
+        title = field(self.tr("文档标题"))
+        dialog.body.addWidget(title)
+        category = self.category_box()
         dialog.body.addWidget(category)
         picker = TagPicker(self.tags.values())
         dialog.body.addWidget(picker)

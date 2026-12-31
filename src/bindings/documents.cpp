@@ -94,5 +94,5 @@ void bind_documents(py::module_ &module) {
              py::arg("expected_epoch") = py::none(), Release())
         .def("mutate_batch", &Document::mutate_batch, py::arg("uuids"), py::arg("action"),
              py::arg("value").noconvert() = py::none(), py::arg("expected_epoch") = py::none(),
-             Release());
+             py::arg("category_uuid") = py::none(), Release());
 }

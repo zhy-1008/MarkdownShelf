@@ -112,7 +112,8 @@ std::vector<ActiveDocument> active_documents(db::Connection &db,
     if (uuids.empty()) {
         throw LibraryError(Code::invalid_input, "document.empty_selection");
     }
-    auto row = db.prepare("SELECT id,favorite FROM documents WHERE uuid=? AND deleted_at IS NULL");
+    auto row = db.prepare(
+        "SELECT id,favorite,category_id FROM documents WHERE uuid=? AND deleted_at IS NULL");
     std::vector<ActiveDocument> documents;
     documents.reserve(uuids.size());
     for (const auto &uuid : uuids) {
@@ -121,7 +122,8 @@ std::vector<ActiveDocument> active_documents(db::Connection &db,
         if (!row.step()) {
             throw LibraryError(Code::not_found, "document.not_found");
         }
-        documents.push_back({row.column_int64(0).value(), uuid, row.column_int64(1).value() != 0});
+        documents.push_back({row.column_int64(0).value(), uuid, row.column_int64(1).value() != 0,
+                             row.column_int64(2)});
         row.reset();
     }
     return documents;

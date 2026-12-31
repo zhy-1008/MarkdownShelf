@@ -1,8 +1,8 @@
 from uuid import uuid4
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QPlainTextEdit
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication, QComboBox, QPlainTextEdit
 
 from _markdownshelf_core import Document, EditToken, Library, LibraryLease, Taxonomy
 from markdownshelf.app.bootstrap import create_window
@@ -193,3 +193,88 @@ def test_category_preview_and_delete(desktop, qtbot, monkeypatch):
     assert a not in s.categories and s.categories[child].parent_uuid is None
     assert len(s.model.items) == 3
     assert next(r for r in s.model.items if r.title == "A 文档").category is None
+
+
+# Ctrl 和 Shift 以模型顺序跨列选择，Esc 清除起点，后续连选不能复用旧位置。
+@pytest.mark.parametrize("grid", [True, False])
+def test_multi_keys(desktop, qtbot, grid):
+    s, _ = desktop(True)
+    view = s.page.view
+    s.page.set_grid(grid)
+
+    # 真实命中卡片左侧，避开独立的标签按钮。
+    def click(index, modifier=Qt.KeyboardModifier.NoModifier):
+        rect = view.visualRect(s.model.index(index))
+        point = rect.center()
+        point.setX(rect.x() + 20)
+        qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, modifier, pos=point)
+
+    click(0)
+    click(2, Qt.KeyboardModifier.ControlModifier)
+    assert len(view.selectedIndexes()) == 2 and s.page.batch.isVisible()
+    click(0, Qt.KeyboardModifier.ShiftModifier)
+    assert len(view.selectedIndexes()) == 3
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    assert not view.selectedIndexes() and not s.page.batch.isVisible() and view.anchor is None
+    click(2, Qt.KeyboardModifier.ShiftModifier)
+    assert [i.row() for i in view.selectedIndexes()] == [2]
+
+
+# 全选跨过首屏，仅修改筛选范围，随后失效的选择必须拒绝写入。
+def test_select_all_filtered(desktop, qtbot):
+    s, _ = desktop(True)
+    for i in range(61):
+        s.docs.create(str(i))
+    s.navigate(Scope("uncategorized"))
+    settle(qtbot, s)
+    view = s.page.view
+    qtbot.keyClick(view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    settle(qtbot, s)
+    assert len(view.selectedIndexes()) == 62
+    s.page.commands["favorite"].click()
+    settle(qtbot, s)
+    assert all(item.favorite for item in s.model.items)
+    s.navigate(Scope("category", next(iter(s.categories))))
+    settle(qtbot, s)
+    assert not any(item.favorite for item in s.model.items)
+    s.select_all()
+    s.docs.create("版本改变")
+    s.batch("favorite")
+    settle(qtbot, s)
+    assert len(view.selectedIndexes()) == 2
+    assert "2 篇未更改" in s.window.statusBar().currentMessage()
+    assert all(not s.docs.get(item.uuid).favorite for item in s.model.items)
+
+
+# 通过真实表单移动和增删，移动后原分类、标签关系和选择栏同步刷新。
+def test_batch_commands(desktop, qtbot):
+    from markdownshelf.ui.components.tag_picker import TagPicker
+    s, _ = desktop(True)
+    target = next(c.uuid for c in s.categories.values() if c.name == "空分类")
+    tag = next(iter(s.tags))
+    s.page.multiple.click()
+    s.page.commands["all"].click()
+
+    # 将混合标签设置为共同标签。
+    def check():
+        dialog = QApplication.activeModalWidget()
+        dialog.findChild(TagPicker).rows[tag].setCheckState(Qt.CheckState.Checked)
+        dialog.confirm.click()
+
+    # 使用目标标识而非分类名称进行移动。
+    def move():
+        dialog = QApplication.activeModalWidget()
+        box = dialog.findChild(QComboBox)
+        box.setCurrentIndex(box.findData(target))
+        dialog.confirm.click()
+
+    QTimer.singleShot(0, check)
+    s.page.commands["tags"].click()
+    settle(qtbot, s)
+    assert s.tags[tag].active_documents == 3
+    s.select_all()
+    QTimer.singleShot(0, move)
+    s.page.commands["move"].click()
+    settle(qtbot, s)
+    assert all(item.category.uuid == target for item in s.model.items)
+    assert not s.page.batch.isVisible() and "已更改 3 篇" in s.window.statusBar().currentMessage()

@@ -218,3 +218,21 @@ def test_search_snapshot_during_saves(opened):
             page = search.query(core.SearchQuery("needle"))
             assert [row.title for row in page.items] == (["even"] if page.content_epoch % 2 else [])
         worker.result()
+
+
+# 批量移动随同一提交切换搜索路径，过期版本和失效目标均不扩大范围。
+def test_move_and_index(opened):
+    search, docs, tree, db, _ = opened
+    sample = json.loads((Path(__file__).parents[1] / "contracts/batch.v1.json").read_bytes())
+    category = tree.create_category("allocator").uuid
+    ids = [docs.create(title).uuid for title in ("甲", "乙")]
+    epoch = docs.list().content_epoch
+    ack = docs.mutate_batch(ids, sample["action"], sample["value"], epoch, category)
+    assert ack.changed_uuids == sorted(ids)
+    assert sorted(r.uuid for r in search.query(core.SearchQuery("allocator")).items) == sorted(ids)
+    stale = docs.mutate_batch(ids, "move", expected_epoch=epoch)
+    assert stale.error.message_key == sample["stale"] and stale.unchanged_uuids == sorted(ids)
+    assert docs.mutate_batch(ids, "move", category_uuid=str(uuid4())).error.code == "NotFound"
+    assert docs.mutate_batch(ids, "move", category_uuid=sample["category_uuid"]).changed_uuids == sorted(ids)
+    assert not search.query(core.SearchQuery("allocator")).items
+    assert all(docs.get(key).revision == 1 for key in ids)

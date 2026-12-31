@@ -60,6 +60,8 @@ struct ActiveDocument {
     std::string uuid;
     // 写入前的收藏状态，用于跳过重复设置。
     bool favorite;
+    // 移动前的归属，空值指未分类。
+    std::optional<std::int64_t> category_id;
 };
 // 按去重后的 UUID 顺序解析全部活跃文档，空集、失效或回收站成员均报错。
 std::vector<ActiveDocument> active_documents(db::Connection &connection,

@@ -1,4 +1,5 @@
 #include "content_fixture.h"
+#include "markdownshelf/taxonomy.h"
 
 #if defined(_MSC_VER) && !defined(__clang__)
 // 仅屏蔽 GoogleTest 断言宏中的常量比较误报。
@@ -101,6 +102,29 @@ TEST_F(ContentTest, RejectsInvalidFavoriteBatchAndRollsBackWrites) {
     EXPECT_EQ(before, docs.list().content_epoch);
     inject("DROP TRIGGER fail");
     EXPECT_EQ(2u, docs.mutate_batch({a, b}, "favorite", true).changed_uuids.size());
+}
+
+// 移动只修改实际变更项，第二篇失败时撤销整批归属和版本。
+TEST_F(ContentTest, MovesSelectionAtomically) {
+    Document docs(*session_);
+    auto target = Taxonomy(*session_).create_category("分类").uuid;
+    auto a = docs.create("甲").uuid;
+    auto b = docs.create("乙").uuid;
+    auto epoch = docs.list().content_epoch;
+    inject("CREATE TRIGGER fail BEFORE UPDATE OF category_id ON documents "
+           "WHEN EXISTS(SELECT 1 FROM documents WHERE category_id IS NOT NULL) "
+           "BEGIN SELECT raise(ABORT,'fail'); END");
+    EXPECT_THROW(docs.mutate_batch({a, b}, "move", {}, epoch, target), LibraryError);
+    EXPECT_FALSE(docs.get(a).category);
+    EXPECT_FALSE(docs.get(b).category);
+    EXPECT_EQ(epoch, docs.list().content_epoch);
+    inject("DROP TRIGGER fail");
+    auto moved = docs.mutate_batch({a, a, b}, "move", {}, epoch, target);
+    EXPECT_EQ(2u, moved.changed_uuids.size());
+    EXPECT_EQ(target, docs.get(a).category.value().uuid);
+    EXPECT_EQ(moved.content_epoch, docs.mutate_batch({a, b}, "move", {}, {}, target).content_epoch);
+    EXPECT_EQ(2u, docs.mutate_batch({a, b}, "move", {}, epoch).unchanged_uuids.size());
+    EXPECT_EQ(2u, docs.mutate_batch({a, b}, "move").changed_uuids.size());
 }
 
 // 只有显式激活才使文档出现在最近阅读，版本与正文相互独立。
