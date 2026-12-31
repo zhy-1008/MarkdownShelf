@@ -1,3 +1,4 @@
+import json
 from collections import deque
 from uuid import uuid4
 
@@ -30,6 +31,16 @@ class SaveSession(QObject):
     pending: deque
     # 持续展示至重试成功的中文错误。
     failure: str
+    # 从首次脏编辑启动，后续输入不重置三秒周期。
+    protection: QTimer
+    # 最近已确认持久化的草稿序号。
+    protected: int
+    # 唯一在途的草稿序号，空闲时为空。
+    drafting: int | None
+    # 切页等明确请求遇到旧草稿在途时，完成后补交最新一份。
+    again: bool
+    # 草稿失败单独提示，不得覆盖正式提交的错误。
+    draft_error: str
 
     # 新页从首次加载的版本开始，不使用后续属性查询里的版本覆盖它。
     def __init__(self, workspace, bridge, item):
@@ -40,13 +51,61 @@ class SaveSession(QObject):
         self.timer = QTimer(self, singleShot=True, interval=10_000)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.automatic)
+        self.protected, self.drafting, self.again, self.draft_error = 0, None, False, ""
+        self.protection = QTimer(self, interval=3000)
+        self.protection.timeout.connect(self.checkpoint)
         bridge.edited.connect(self.changed)
 
     # 连续输入推迟正式写入；旧失败在新内容得到实际确认前仍然可见。
     def changed(self, seq):
+        if not self.protection.isActive():
+            self.protection.start()
         if self.workspace.autosave:
             self.timer.start()
         self.workspace.describe(self.key)
+
+    # 周期任务只使用已经校验的内存缓冲，输入法尚未提交的文字留到下一次。
+    def checkpoint(self):
+        if not self.workspace.waiting:
+            self.draft()
+
+    # 同一篇最多排一份草稿，序号已确认时不反复写库，也不改变正式保存标志。
+    def draft(self):
+        seq = self.bridge.edit_seq
+        if not self.bridge.dirty or seq <= self.protected:
+            return
+        if self.drafting is not None:
+            self.again = seq > self.drafting
+            return
+        self.drafting = seq
+        key, base, token = self.key, self.revision, EditToken(self.identity, seq)
+        body, position = self.bridge.markdown, json.dumps(self.bridge.viewport)
+        shelf = self.workspace.shelf
+        docs = shelf.docs
+        shelf.submit(self.tr("保护草稿"), lambda: docs.put_draft(key, base, token, body, position),
+                     self._protected, write=True, failed=self._unprotected)
+
+    # 迟到的旧草稿由核心序号条件忽略，后来的输入仍可继续保护。
+    def _protected(self, written):
+        self.protected = self.drafting
+        self.draft_error = ""
+        self._finish_draft()
+
+    # 故障不冒充正式保存失败，保留缓冲和时钟以便重试。
+    def _unprotected(self, error):
+        if self.bridge.dirty:
+            self.draft_error = self.tr("草稿保护失败，修改仍在编辑区。")
+        self._finish_draft()
+
+    # 有明确的后续请求则立即接续，否则通知关闭屏障。
+    def _finish_draft(self):
+        self.drafting = None
+        if self.again:
+            self.again = False
+            self.draft()
+        self.workspace.describe(self.key)
+        if self.writing is None and self.drafting is None:
+            self.settled.emit()
 
     # 正在刷新或关闭时延后，不能让计时器抢走显式请求的刷新号。
     def automatic(self):
@@ -93,12 +152,16 @@ class SaveSession(QObject):
         self.revision = result.revision
         self.bridge.saved_seq = self.writing
         self.writing, self.failure = None, ""
+        if not self.bridge.dirty:
+            self.protection.stop()
+            self.draft_error = ""
         self.workspace.saved(result)
         if self.pending:
             self._next()
         else:
             self.workspace.describe(self.key)
-            self.settled.emit()
+            if self.drafting is None:
+                self.settled.emit()
 
     # 错误时不盲目覆盖或重放；保留当前内存原文并允许用最新内容重试。
     def _failed(self, error):
@@ -106,12 +169,14 @@ class SaveSession(QObject):
         self.writing = None
         reason = error_text(error.code) if error else self.tr("写入取消或队列已满")
         self.failure = self.tr("保存失败，{}。编辑内容已保留。").format(reason)
+        self.draft()
         self.workspace.describe(self.key)
-        self.settled.emit()
+        if self.drafting is None:
+            self.settled.emit()
 
     # 显式关页屏障只泵送非输入事件。超时保留页面与在途任务，继续接收最终结果。
     def drain(self):
-        if self.writing is not None:
+        if self.writing is not None or self.drafting is not None:
             loop = QEventLoop()
             timer = QTimer(singleShot=True, interval=10_000)
             timer.timeout.connect(loop.quit)
@@ -120,4 +185,4 @@ class SaveSession(QObject):
             loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
             timer.stop()
             self.settled.disconnect(loop.quit)
-        return self.writing is None
+        return self.writing is None and self.drafting is None

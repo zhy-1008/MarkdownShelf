@@ -9,6 +9,43 @@
 
 namespace markdownshelf::tests {
 
+// 后到的正式确认不清除新草稿，旧序号也不能在回执后重现。
+TEST_F(ContentTest, GuardsDraftSequenceAndRecovery) {
+    Document docs(*session_);
+    const auto key = docs.create("草稿").uuid;
+    const auto epoch = docs.list().content_epoch;
+    const EditToken later{platform::new_uuid(), 3};
+    const EditToken first{later.edit_session_id, 2};
+    const std::string view = R"({"mode":"ir","selection":null,"scroll":0})";
+    EXPECT_TRUE(docs.list_drafts().empty());
+    EXPECT_TRUE(docs.put_draft(key, 1, later, "草稿📚", view));
+    EXPECT_FALSE(docs.put_draft(key, 1, first, "过期", view));
+    EXPECT_THROW(docs.preview_draft(key, first), LibraryError);
+    EXPECT_EQ(epoch, docs.list().content_epoch);
+    docs.save(key, 1, "正式", "auto", first);
+    ASSERT_EQ(1u, docs.list_drafts().size());
+    EXPECT_EQ(2, docs.list_drafts().front().base_revision);
+    EXPECT_EQ("草稿📚", docs.preview_draft(key, later));
+    EXPECT_EQ(key, docs.resolve_draft(key, later, "restore", 2));
+    EXPECT_EQ("草稿📚", docs.get(key).body_md);
+    EXPECT_TRUE(docs.list_drafts().empty());
+    EXPECT_FALSE(docs.put_draft(key, 1, later, "重放", view));
+}
+
+// 正文和索引变更即使已经执行，最后的草稿清理失败仍须整笔回滚。
+TEST_F(ContentTest, RollsBackDraftRemoval) {
+    Document docs(*session_);
+    const auto key = docs.create("原文").uuid;
+    const EditToken token{platform::new_uuid(), 1};
+    docs.put_draft(key, 1, token, "草稿", R"({"mode":"source","selection":[1,1],"scroll":0})");
+    inject("CREATE TRIGGER stop BEFORE DELETE ON drafts BEGIN SELECT raise(ABORT,'fail'); END");
+    EXPECT_THROW(docs.resolve_draft(key, token, "restore", 1), LibraryError);
+    EXPECT_THROW(docs.save(key, 1, "正文", "close", token), LibraryError);
+    EXPECT_EQ(1, docs.get(key).revision);
+    EXPECT_EQ("草稿", docs.preview_draft(key, token));
+    EXPECT_EQ(1, docs.list().content_epoch);
+}
+
 // 会话布局不参与检索版本；旧库无布局时可读，未来版本禁止改写。
 TEST_F(ContentTest, KeepsWorkspaceSeparateFromDocuments) {
     LibrarySettings settings(*session_);

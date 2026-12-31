@@ -5,13 +5,14 @@ from uuid import UUID
 from PySide6.QtCore import QEventLoop, QObject, QSignalBlocker, QTimer
 from PySide6.QtGui import QGuiApplication, QShortcut
 
-from _markdownshelf_core import LibraryError
+from _markdownshelf_core import EditToken, LibraryError
 
 from ..editor.bridge import MAX_BODY, valid_view
 from ..editor.view import EditorView
 from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
 from .saving import SaveSession
+from .recovery import Recovery
 
 
 # 一个页签的展示快照。主线程持有，恢复但尚未激活的页签没有渲染器。
@@ -75,6 +76,10 @@ class Workspace(QObject):
     epoch: int
     # 是否在静默十秒或离开页面时提交正式正文。
     autosave: bool
+    # 在按旧布局激活文档前优先处理异常退出时保留的草稿。
+    recovery: Recovery
+    # 启动草稿查询期间只保留最后一次打开意图。
+    deferred = None
 
     # 注册窗口级页签键位和编辑页属性操作，启动后等首次导航查询交付。
     def __init__(self, shelf, themes):
@@ -85,11 +90,12 @@ class Workspace(QObject):
         self.intent = self.generation = self.metadata = 0
         self.restored = self.started = self.waiting = False
         self.epoch = -1
+        self.recovery = Recovery(self)
         self.autosave = themes.autosave
         self.page.autosave.setChecked(self.autosave)
         self.page.autosave.clicked.connect(self.set_autosave)
         themes.autosave_changed.connect(self._policy)
-        self.page.retry.clicked.connect(self.manual)
+        self.page.retry.clicked.connect(lambda: self.manual(retry=True))
         QShortcut("Ctrl+S", shelf.page, activated=self.manual)
         self.page.tabs.chosen.connect(self.open)
         self.page.tabs.closing.connect(self.remove)
@@ -118,24 +124,47 @@ class Workspace(QObject):
 
         # 恢复仅按 UUID 批量读摘要，正文在真正激活时读取。
         def read():
-            positions, active, details = decode_workspace(settings.get_workspace_state())
-            return docs.summaries(list(positions)), positions, active, details
+            drafts = docs.list_drafts()
+            try:
+                positions, active, details = decode_workspace(settings.get_workspace_state())
+            except (ValueError, LibraryError, RecursionError):
+                positions, active, details = {}, None, False
+            return docs.summaries(list(positions)), positions, active, details, drafts
 
         # 恢复结果不抢占已经发生的用户导航。
         def apply(result):
-            items, positions, active, details = result
+            items, positions, active, details, drafts = result
+            if drafts:
+                self.recovery.start(drafts, lambda: restore(items, positions, active, details))
+            else:
+                restore(items, positions, active, details)
+
+        # 布局只提供位置，恢复后的正文始终重新向核心读取。
+        def restore(items, positions, active, details):
             self.restored = True
             for item in items:
                 if item.uuid not in self.tabs:
                     self.tabs[item.uuid] = Tab(item, positions[item.uuid])
                     self.page.tabs.add(item)
+            if self.deferred:
+                request, self.deferred = self.deferred, None
+                self.open(*request)
+                return
             if number != self.intent:
                 return
             self.page.details.setVisible(details)
-            if active and self.tabs and shelf.page.pages.currentWidget() == shelf.page.inner:
+            if self.recovery.target:
+                self.open(self.recovery.target)
+            elif (active and active not in self.recovery.pending and self.tabs
+                  and shelf.page.pages.currentWidget() == shelf.page.inner):
                 self.open(active if active in self.tabs else next(iter(self.tabs)))
 
-        shelf.submit(self.tr("恢复编辑工作区"), read, apply)
+        # 启动读取失败时允许由下一次打开重试，不能跳过待处理草稿。
+        def failed(_):
+            self.started = False
+            shelf.window.statusBar().showMessage(self.tr("未能检查草稿，请重新打开文档。"))
+
+        shelf.submit(self.tr("恢复编辑工作区"), read, apply, failed=failed)
 
     # 只更新标题、标签、收藏和分类，永远不把磁盘正文写回已有缓冲。
     def refresh_items(self):
@@ -176,7 +205,7 @@ class Workspace(QObject):
         if tab:
             save = tab.save
             dirty = bool(save and save.bridge.dirty)
-            failure = save.failure if save else ""
+            failure = (save.failure or save.draft_error) if save else ""
             self.page.tabs.describe(list(self.tabs).index(key), tab.item.title, dirty, failure)
             if self.current == key and save:
                 text = self.tr("未保存") if dirty else self.tr("已保存")
@@ -217,15 +246,26 @@ class Workspace(QObject):
         self.refresh_items()
 
     # Ctrl+S 和失败重试共享即时刷新，不依赖自动保存开关。
-    def manual(self):
+    def manual(self, retry=False):
         if self.active() and self.current in self.tabs and not self.waiting:
             save = self.tabs[self.current].save
             if save and self.collect(save):
-                save.commit("manual")
+                if retry and save.draft_error and not save.failure:
+                    save.draft()
+                else:
+                    save.commit("manual")
 
     # 所有入口使用同一文档标识。先核对有效文档，再决定复用或新建。
     def open(self, key, failed=None):
         if not key or self.waiting or self.shelf.closed:
+            return
+        if not self.restored:
+            self.deferred = (key, failed)
+            if not self.started:
+                self.refresh()
+            return
+        if key in self.recovery.pending:
+            self.recovery.revisit(key)
             return
         self.sync()
         self.intent += 1
@@ -247,7 +287,7 @@ class Workspace(QObject):
                 return
             if not self.leave():
                 return
-            position = existing.position if existing else {}
+            position = self.recovery.positions.pop(key, existing.position if existing else {})
             if not valid_view(position, item.body_md):
                 mode = "source" if isinstance(position, dict) and position.get("mode") == "source" else "ir"
                 position = dict(mode=mode, selection=None, scroll=0)
@@ -314,8 +354,11 @@ class Workspace(QObject):
         save = self.tabs[self.current].save
         if not self.collect(save):
             return False
-        if save.bridge.dirty and self.autosave:
-            save.commit("auto")
+        if save.bridge.dirty:
+            if self.autosave:
+                save.commit("auto")
+            else:
+                save.draft()
         return True
 
     # 刷新只确认视图和缓冲，关页时尚未获得保存或放弃的决定。
@@ -355,6 +398,24 @@ class Workspace(QObject):
         self.shelf.window.statusBar().showMessage(save.failure)
         return False
 
+    # 确认放弃后等待核心删除整组同源草稿。失败或被取消时页面仍然可用。
+    def discard(self, dirty):
+        items = [(s.key, EditToken(s.identity, s.bridge.edit_seq)) for s in dirty]
+        docs = self.shelf.docs
+        loop = QEventLoop()
+        result = []
+
+        # 只有写队列返回成功才允许销毁缓冲。
+        def complete(value):
+            result.append(True)
+            loop.quit()
+
+        ticket = self.shelf.submit(self.tr("放弃草稿"), lambda: docs.discard_drafts(items),
+                                   complete, write=True, failed=lambda _: loop.quit())
+        if ticket:
+            loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        return bool(result)
+
     # 先收集输入再做统一决策，逐篇等待最终结果，有失败则整组留在窗口中。
     def protect(self, keys):
         if self.waiting:
@@ -376,7 +437,7 @@ class Workspace(QObject):
                 self.shelf.window.statusBar().showMessage(self.tr("编辑内容已经更新，请重新确认。"))
                 return False
             if decision == "discard":
-                return True
+                return self.discard(dirty)
             if decision != "save":
                 return False
             for save in dirty:
@@ -422,14 +483,14 @@ class Workspace(QObject):
 
     # 关窗时先追平在途输入，再检查所有后台标签。
     def can_close(self):
-        return self.protect(list(self.tabs))
+        return not self.recovery.resolving and self.protect(list(self.tabs))
 
     # 只持久化布局与身份；释放前关闭信道，拒收离开后的任何编辑回包。
     def shutdown(self):
         self.intent += 1
         states = []
         for key, tab in self.tabs.items():
-            position = tab.position
+            position = self.recovery.positions.get(key, tab.position)
             if tab.view:
                 position = tab.view.bridge.viewport
                 tab.view.shutdown()

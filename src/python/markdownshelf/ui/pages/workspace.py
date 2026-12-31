@@ -13,7 +13,7 @@ def ask_save(parent, titles):
     message = label(parent.tr("《{}》尚未保存。").format("》《".join(titles)))
     message.setWordWrap(True)
     dialog.body.addWidget(message)
-    dialog.body.addWidget(label(parent.tr("放弃后将丢失这次编辑。"), "muted"))
+    dialog.body.addWidget(label(parent.tr("放弃后将丢失这次编辑，也会清除对应草稿。"), "muted"))
     discard = Button(parent.tr("放弃"), "discard")
     discard.clicked.connect(lambda: dialog.done(2))
     dialog.actions.insertWidget(0, discard)

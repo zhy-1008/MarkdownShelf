@@ -399,7 +399,69 @@ SaveResult Document::save(std::string uuid, Id expected_revision, std::string ma
             const auto id = update.column_int64(0).value();
             const auto revision = update.column_int64(1).value();
             update.step();
+            detail::acknowledge_draft(db, id, edit_token, revision);
             return SaveResult{uuid, revision, edit_token, saved, false, detail::changed(db, {id})};
+        });
+}
+
+// 恢复、另存及放弃在同一事务核对预览令牌。正文、索引和草稿任一步失败都回滚。
+std::string Document::resolve_draft(std::string uuid, EditToken token, std::string action,
+                                    Id expected_revision) {
+    if (action != "restore" && action != "apply" && action != "copy" && action != "discard")
+        throw LibraryError(Code::invalid_input, "draft.action");
+    return detail::transact(
+        session_, true,
+        // 仅显式应用允许基础版本漂移，当前正文必须仍为用户刚对照过的版本。
+        [&](db::Connection &db) {
+            auto [text, base] = detail::draft_body(db, uuid, token);
+            auto current = db.prepare(
+                "SELECT id,revision,title FROM documents WHERE uuid=? AND deleted_at IS NULL");
+            current.bind_text(1, uuid);
+            if (!current.step())
+                throw LibraryError(Code::not_found, "document.not_found");
+            const auto source_id = current.column_int64(0).value();
+            const auto revision = current.column_int64(1).value();
+            if (action == "discard") {
+                detail::acknowledge_draft(db, source_id, token, revision);
+                return uuid;
+            }
+            if (action != "copy" &&
+                (revision != expected_revision || (action == "restore" && base != revision)))
+                throw LibraryError(Code::revision_conflict, "draft.conflict");
+            normalize(text);
+            const auto hash = detail::digest(text);
+            const auto plain = excerpt(text);
+            const bool copy = action == "copy";
+            const auto key = copy ? detail::make_uuid() : uuid;
+            auto write =
+                db.prepare(copy ? "INSERT INTO "
+                                  "documents(uuid,title,title_sort_key,category_id,body_md,body_"
+                                  "sha256,summary,revision,created_at,modified_at) "
+                                  "SELECT ?5,?6,?7,category_id,?1,?2,?3,1,?4,?4 FROM documents "
+                                  "WHERE id=?8 RETURNING id"
+                                : "UPDATE documents SET "
+                                  "body_md=?1,body_sha256=?2,summary=?3,modified_at=?4,revision="
+                                  "revision+1 WHERE uuid=?5 AND revision=?6 RETURNING id");
+            write.bind_text(1, text);
+            write.bind_text(2, hash);
+            write.bind_text(3, plain);
+            write.bind_int64(4, now_ms());
+            write.bind_text(5, key);
+            if (copy) {
+                const auto title = current.column_text(2).value() + "（草稿）";
+                write.bind_text(6, title);
+                write.bind_text(7, detail::name_key(title));
+                write.bind_int64(8, source_id);
+            } else {
+                write.bind_int64(6, expected_revision);
+            }
+            if (!write.step())
+                throw LibraryError(Code::revision_conflict, "draft.conflict");
+            const auto id = write.column_int64(0).value();
+            write.step();
+            detail::changed(db, {id});
+            detail::acknowledge_draft(db, source_id, token, copy ? revision : revision + 1);
+            return key;
         });
 }
 

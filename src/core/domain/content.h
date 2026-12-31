@@ -48,6 +48,12 @@ DocumentSummary summary(db::Connection &db, db::Statement &row);
 // 校验范围和标签，生成绑定过滤 SQL，返回标签主键数组和规范条件签名。
 std::string list_filter(db::Connection &db, const ListQuery &query, std::string &ids,
                         std::string &signature);
+// 在正文事务内记下已确认序号，清理同源旧草稿并保留后续编辑。
+void acknowledge_draft(db::Connection &db, std::int64_t id, const EditToken &token,
+                       std::int64_t revision);
+// 按令牌在调用者的事务内读取草稿正文和基础版本，令牌失效时抛出冲突。
+std::pair<std::string, std::int64_t> draft_body(db::Connection &db, const std::string &uuid,
+                                                const EditToken &token);
 // 读取当前事务快照的结果版本。
 std::int64_t epoch(db::Connection &connection);
 // 若调用方捕获了选择或预览版本，在当前事务内拒绝已经漂移的范围。

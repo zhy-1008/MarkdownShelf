@@ -55,6 +55,13 @@ void bind_documents(py::module_ &module) {
         .def(py::init<std::string, std::int64_t>(), py::arg("edit_session_id"), py::arg("edit_seq"))
         .def_readonly("edit_session_id", &EditToken::edit_session_id)
         .def_readonly("edit_seq", &EditToken::edit_seq);
+    py::class_<DraftSummary>(module, "DraftSummary")
+        .def_readonly("uuid", &DraftSummary::uuid)
+        .def_readonly("title", &DraftSummary::title)
+        .def_readonly("base_revision", &DraftSummary::base_revision)
+        .def_readonly("edit_token", &DraftSummary::edit_token)
+        .def_readonly("viewport", &DraftSummary::viewport)
+        .def_readonly("updated_at", &DraftSummary::updated_at);
     py::class_<ReadResult>(module, "ReadResult")
         .def_readonly("uuid", &ReadResult::uuid)
         .def_readonly("last_read_at", &ReadResult::last_read_at)
@@ -88,6 +95,14 @@ void bind_documents(py::module_ &module) {
         .def("save", &Document::save, py::arg("uuid"), py::arg("expected_revision"),
              py::arg("markdown").noconvert(), py::arg("reason"), py::arg("edit_token"),
              py::arg("title") = py::none(), Release())
+        .def("put_draft", &Document::put_draft, py::arg("uuid"), py::arg("base_revision"),
+             py::arg("token"), py::arg("markdown").noconvert(), py::arg("viewport"), Release())
+        .def("list_drafts", &Document::list_drafts, Release())
+        .def("preview_draft", &Document::preview_draft, py::arg("uuid"), py::arg("token"),
+             Release())
+        .def("resolve_draft", &Document::resolve_draft, py::arg("uuid"), py::arg("token"),
+             py::arg("action"), py::arg("expected_revision"), Release())
+        .def("discard_drafts", &Document::discard_drafts, py::arg("items"), Release())
         .def("list", &Document::list, py::arg("query") = ListQuery{}, Release())
         .def("change_tags", &Document::change_tags, py::arg("document_uuids"),
              py::arg("add_tag_uuids") = std::vector<std::string>{},

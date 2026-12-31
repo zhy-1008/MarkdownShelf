@@ -49,7 +49,7 @@ class QtThemeAdapter:
             QFrame[panel="failure"], QPushButton[kind="discard"] {{ background:{errorSurface}; color:{error}; }}
             QPushButton[kind="discard"] {{ border-color:{errorSurface}; }}
             QToolTip {{ background:{surface}; border:1px solid {line}; padding:{xs}px; }}
-            QPushButton, QLineEdit, QComboBox, QToolButton {{
+            QPushButton, QLineEdit, QComboBox, QToolButton, QPlainTextEdit {{
                 background:{background}; border:{border}px solid {line}; border-radius:{radius}px;
                 padding:{xs}px {sm}px;
             }}
@@ -71,7 +71,7 @@ class QtThemeAdapter:
             QPushButton[kind="nav"]:disabled, QPushButton[kind="flat"]:disabled {{
                 background:transparent; color:{disabled};
             }}
-            QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus, QTreeWidget:focus {{
+            QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus, QTreeWidget:focus, QPlainTextEdit:focus {{
                 border:{ring}px solid {focus};
             }}
             QMenu {{ padding:{xs}px; border:1px solid {line}; }}

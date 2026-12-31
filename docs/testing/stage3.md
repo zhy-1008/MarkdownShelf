@@ -30,3 +30,4 @@ git diff --cached --check
 | P3.9 Vditor IR 和纯源码双模式 | T03 | 50 | 185 | [讲解](../development/P3.9_modes.md) · [验证](../testing/P3.9_modes.md) |
 | P3.10 编辑器标签页和工作区状态 | T03、T04 | 51 | 189 | [讲解](../development/P3.10_workspace.md) · [验证](../testing/P3.10_workspace.md) |
 | P3.11 正式保存、脏状态及关闭保护 | T04 | 51 | 195 | [讲解](../development/P3.11_saving.md) · [验证](../testing/P3.11_saving.md) |
+| P3.12 草稿持久化与崩溃恢复 | T04 | 53 | 202 | [讲解](../development/P3.12_drafts.md) · [验证](../testing/P3.12_drafts.md) |

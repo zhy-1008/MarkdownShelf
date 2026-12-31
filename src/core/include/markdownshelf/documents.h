@@ -103,6 +103,22 @@ struct EditToken {
     std::int64_t edit_seq;
 };
 
+// 可跨线程传递的草稿元数据，正文按需预览，不借用连接。
+struct DraftSummary {
+    // 草稿对应活跃文档的规范 UUID。
+    std::string uuid;
+    // 当前元数据标题，允许重名。
+    std::string title;
+    // 用户开始本次编辑时所依据的正式版本。
+    std::int64_t base_revision;
+    // 恢复、预览、放弃时必须仍然匹配的会话和序号。
+    EditToken edit_token;
+    // 包含模式、选区和滚动的视口 JSON。
+    std::string viewport;
+    // 最近一次成功写入的 UTC 毫秒。
+    std::int64_t updated_at;
+};
+
 // 实际打开或聚焦后提交的阅读记录，独立于编辑版本和会话生命周期。
 struct ReadResult {
     // 本次激活的文档。
@@ -189,6 +205,18 @@ class Document {
     SaveResult save(std::string uuid, std::int64_t expected_revision, std::string markdown,
                     std::string reason, EditToken edit_token,
                     std::optional<std::string> title = {});
+    // 仅接受同会话递增的草稿，已确认或旧序号返回假，其他会话冲突时抛错。
+    bool put_draft(std::string uuid, std::int64_t base_revision, EditToken token,
+                   std::string markdown, std::string viewport);
+    // 只读列出待处理活跃草稿，按更新时间从新到旧。
+    std::vector<DraftSummary> list_drafts();
+    // 读取指定令牌的原文，预览过期时拒绝返回替代内容。
+    std::string preview_draft(std::string uuid, EditToken token);
+    // 对当前草稿执行 restore、apply、copy 或 discard，返回目标 UUID。覆盖必须提供所见版本。
+    std::string resolve_draft(std::string uuid, EditToken token, std::string action,
+                              std::int64_t expected_revision);
+    // 关页显式放弃一组同源草稿，出现较新或异源内容时整批回滚。
+    void discard_drafts(std::vector<std::pair<std::string, EditToken>> items);
     // 采用字段值与整数 ID 进行稳定翻页，过期或跨查询游标无效。
     DocumentPage list(ListQuery query = {});
     // 按互斥的增删集合编辑活跃文档，返回实际变化。失效选择或非法输入整批拒绝。
