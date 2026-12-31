@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 
 from ..components.base import Button, bar, label, menu
 from ..components.books import cover
+from ..components.tag_picker import TagLink
 from ..components.documents import Documents, columns, cover_key, text
 from ..components.navigation import Navigation
 from ..theme.tokens import METRICS as M
@@ -38,6 +39,10 @@ class Header(QFrame):
 
 # 可独立关闭的右侧属性栏。单击仅更新摘要，打开和收藏使用各自的信号。
 class Details(QScrollArea):
+    # 属性标签和编辑入口使用独立的信号。
+    tag_activated = Signal(str)
+    # 传递当前可见的文档摘要。
+    edit_tags = Signal(object)
     # 关闭右侧栏。
     dismissed = Signal()
     # 打开当前 UUID。
@@ -80,7 +85,6 @@ class Details(QScrollArea):
             layout.addWidget(read, alignment=center)
             for name, value in (
                 (self.tr("分类"), item.category.name if item.category else self.tr("未分类")),
-                (self.tr("标签"), "  ".join(t.name for t in item.tags) or self.tr("无")),
                 (self.tr("最近修改"), local_time(item.modified_at)),
             ):
                 row = bar(name)
@@ -90,6 +94,17 @@ class Details(QScrollArea):
                 value_label.setWordWrap(True)
                 row.layout().addWidget(value_label, 1)
                 layout.addWidget(row)
+            tags = bar(self.tr("标签"))
+            tags.layout().addWidget(label(self.tr("标签"), "muted"))
+            tags.layout().addStretch()
+            edit = Button(self.tr("编辑标签"), "link")
+            edit.clicked.connect(lambda: self.edit_tags.emit(item))
+            tags.layout().addWidget(edit)
+            layout.addWidget(tags)
+            for tag in item.tags:
+                link = TagLink(tag)
+                link.tag_activated.connect(self.tag_activated)
+                layout.addWidget(link, alignment=Qt.AlignmentFlag.AlignLeft)
             star = Button(self.tr("取消收藏") if item.favorite else self.tr("加入收藏"), "link", "star")
             star.clicked.connect(lambda: self.favorite.emit(item.uuid, not item.favorite))
             layout.addWidget(star)
@@ -107,6 +122,10 @@ class Shelf(QWidget):
     sort_requested = Signal(str, str)
     # 新建单篇文档。
     create_requested = Signal()
+    # 在原分类或收藏中增减合取标签。
+    filter_requested = Signal()
+    # 组合筛选菜单入口。
+    filters: Button
     # 请求返回书架主页。
     home = Signal()
     # 左栏导航。
@@ -123,6 +142,8 @@ class Shelf(QWidget):
     pages: QStackedWidget
     # 主书架页。
     shelf: QWidget
+    # 标签结果的独立返回入口。
+    back: Button
     # 当前范围名称。
     title: QLabel
     # 列表表头。
@@ -242,6 +263,10 @@ class Shelf(QWidget):
     def _actions(self):
         actions = bar(self.tr("书架视图"))
         line = actions.layout()
+        self.back = Button(self.tr("返回书架"), "flat", "back", compact=True)
+        self.back.hide()
+        self.back.clicked.connect(self.home)
+        line.addWidget(self.back)
         line.addWidget(self.title, 1)
         order = menu(self.order, self.tr("排序"))
         self.order.setMenu(order)
@@ -262,6 +287,11 @@ class Shelf(QWidget):
                 action.triggered.connect(lambda _, k=key: self.sort_requested.emit(self.sort[0], k))
 
         order.aboutToShow.connect(populate)
+        self.filters = Button(self.tr("筛选标签"), "flat", "tag", compact=True)
+        self.filters.setCheckable(True)
+        self.filters.clicked.connect(lambda: self.filters.toggle())
+        self.filters.clicked.connect(self.filter_requested)
+        line.addWidget(self.filters)
         line.addWidget(self.order)
         for i, button in enumerate(self.modes):
             button.setCheckable(True)

@@ -13,6 +13,7 @@ from ..app.config import configuration
 from ..i18n import error_text
 from ..jobs import JobState, QueueFull
 from ..models.shelf import Scope, ShelfModel
+from ..ui.components.tag_picker import TagPicker
 from ..ui.components.base import Dialog, field, label, menu
 from ..ui.pages.shelf import Shelf
 from ..ui.components.forms import ask_name, confirm
@@ -67,6 +68,10 @@ class ShelfController(QObject):
     temporary: dict
     # 供前进后退使用的范围。
     history: list
+    # 进入独立标签结果前的浏览位置，按点击顺序返回。
+    sources: list
+    # 最近一次写入的反馈，在书架刷新后显示。
+    feedback: str
     # 当前历史位置。
     position: int
     # 已确认的分类行。
@@ -98,7 +103,7 @@ class ShelfController(QObject):
         self.epoch = -1
         self.reading, self.closed = None, False
         self.pending, self.temporary, self.categories, self.tags = {}, {}, {}, {}
-        self.history = []
+        self.history, self.sources, self.feedback = [], [], ""
         page.history[0].setEnabled(False)
         page.history[1].setEnabled(False)
         window.setCentralWidget(page)
@@ -106,7 +111,11 @@ class ShelfController(QObject):
         window.statusBar().addPermanentWidget(self.count)
         window.jobs.updated.connect(self._completed)
         window.closing.connect(self.close)
-        page.nav.chosen.connect(self.navigate)
+        page.nav.chosen.connect(self.choose_scope)
+        page.view.tag_activated.connect(self.tag)
+        page.details.tag_activated.connect(self.tag)
+        page.details.edit_tags.connect(lambda item: self.edit_tags([item]))
+        page.filter_requested.connect(self.filter_tags)
         page.nav.tree.command.connect(self.category)
         page.home.connect(self.home)
         page.history[0].clicked.connect(lambda: self.go(-1))
@@ -167,10 +176,7 @@ class ShelfController(QObject):
         self.pending.clear()
         self._remember_widths()
         page = self.page
-        item = page.view.currentIndex().data(Qt.ItemDataRole.UserRole)
-        state = dict(version=1, view="grid" if page.view.grid else "list",
-                     scope=self.displayed.kind, uuid=self.displayed.uuid,
-                     anchor=item.uuid if item else None, scroll=page.view.verticalScrollBar().value())
+        state = self.snapshot()
         try:
             if self.model.epoch >= 0:
                 self.settings.set_shelf_state(json.dumps(state))
@@ -223,7 +229,7 @@ class ShelfController(QObject):
             if not self.history:
                 kind, key = self.initial.get("scope"), self.initial.get("uuid")
                 if isinstance(kind, str) and (isinstance(key, str) or key is None):
-                    self.scope = self.valid_scope(Scope(kind, key))
+                    self.scope = self.decode(self.initial)
                 self.history = [self.scope]
             self.history = [self.valid_scope(s) for s in self.history]
             self.scope = self.valid_scope(self.scope)
@@ -243,17 +249,120 @@ class ShelfController(QObject):
 
         self.submit(self.tr("加载导航"), lambda: taxonomy_rows(service), accept, failed=unavailable)
 
-    # 虚拟范围无实体键，真实范围必须来自当前库已加载的行。
+    # 失效实体不会送入核心，分类删除后回到首页。
     def valid_scope(self, scope):
-        if scope.kind == "category" and scope.uuid in self.categories:
-            return scope
-        if scope in self.page.nav.buttons:
-            return scope
-        return Scope()
+        if scope.kind == "category" and scope.uuid not in self.categories:
+            return Scope()
+        if scope.kind not in ("category", "tag") and Scope(scope.kind, scope.uuid) not in self.page.nav.buttons:
+            return Scope()
+        return scope.with_tags(key for key in scope.tags if key in self.tags)
 
-    # 从独立页返回时保留来源范围；已在书架时点击主页回到全部文档。
+    # 对旧版未携带叠加条件的书架状态也能正常解码。
+    def decode(self, state):
+        filters = state.get("filters", ())
+        filters = tuple(k for k in filters if isinstance(k, str)) if isinstance(filters, (list, tuple)) else ()
+        return self.valid_scope(Scope(state["scope"], state.get("uuid"), filters))
+
+    # 保存当前可见文档相对视口的偏移，选中项独立记录，避免返回时自动选中卡片。
+    def snapshot(self):
+        view = self.page.view
+        selected = view.currentIndex().data(Qt.ItemDataRole.UserRole)
+        anchor = view.currentIndex()
+        if not anchor.isValid() or not view.visualRect(anchor).intersects(view.viewport().rect()):
+            anchor = view.indexAt(view.viewport().rect().topLeft())
+        item = anchor.data(Qt.ItemDataRole.UserRole)
+        scope = self.displayed
+        return dict(version=1, view="grid" if view.grid else "list", scope=scope.kind, uuid=scope.uuid,
+                    filters=scope.filters, anchor=item.uuid if item else None,
+                    selected=selected.uuid if selected else None, offset=view.visualRect(anchor).top(),
+                    scroll=view.verticalScrollBar().value(), order=self.temporary.get(scope))
+
+    # 仅虚拟范围恢复临时排序，实际分类始终重读核心偏好。
+    def restore(self, state):
+        scope = self.decode(state)
+        self.page.set_grid(state["view"] == "grid")
+        if scope.kind != "category":
+            if state.get("order"):
+                self.temporary[scope] = state["order"]
+            else:
+                self.temporary.pop(scope, None)
+        self.navigate(scope, location=state)
+
+    # 左栏标签复用卡片命令，其余导航离开标签路径。
+    def choose_scope(self, scope):
+        if scope.kind == "tag":
+            self.tag(scope.uuid)
+        else:
+            self.sources.clear()
+            self.navigate(scope)
+
+    # 首次按全库查询，在标签结果继续点击时按 UUID 取交集。
+    def tag(self, key):
+        if key not in self.tags:
+            return
+        keys = self.scope.tags if self.scope.kind == "tag" else ()
+        if key in keys:
+            return
+        self.sources.append(self.snapshot())
+        self.navigate(Scope("tag", key).with_tags((*keys, key)))
+
+    # 显式筛选允许在分类或收藏内组合多个标签，不改变该分类的排序偏好。
+    def filter_tags(self):
+        popup = menu(self.page, self.tr("筛选标签"))
+        clear = popup.addAction(self.tr("清除标签筛选"))
+        for tag in self.tags.values():
+            action = popup.addAction(tag.name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(tag.uuid in self.scope.tags)
+            action.setData(tag.uuid)
+        button = self.page.filters
+        choice = popup.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        if choice:
+            key = choice.data()
+            keys = list(self.scope.tags)
+            if choice == clear:
+                keys.clear()
+            elif key in keys:
+                keys.remove(key)
+            else:
+                keys.append(key)
+            if not keys and self.scope.kind == "tag":
+                self.home()
+            else:
+                self.navigate(self.scope.with_tags(keys))
+        popup.deleteLater()
+
+    # 标签合并和删除按已提交的结果修订所有仍可能返回的范围。
+    def remap(self, removed, target):
+        # 一次性替换并去重，避免已带目标的组合筛选重复。
+        def convert(scope):
+            return scope.with_tags(target if k == removed else k for k in scope.tags if k != removed or target)
+
+        self.generation += 1
+        self.reading = None
+        self.history = [convert(item) for item in self.history]
+        self.temporary = {convert(scope): value for scope, value in self.temporary.items()
+                          if target or scope != Scope("tag", removed)}
+        for state in self.sources:
+            updated = convert(self.decode(state))
+            state.update(scope=updated.kind, uuid=updated.uuid, filters=updated.filters)
+        previous = self.scope
+        self.scope, self.displayed = convert(previous), convert(self.displayed)
+        if previous.kind == "tag" and self.scope.kind != "tag" and self.sources:
+            self.initial = self.sources.pop()
+            self.scope = self.decode(self.initial)
+            self.page.set_grid(self.initial["view"] == "grid")
+        if not target:
+            self.feedback = self.tr("已删除标签并清除相关筛选")
+
+    # 标签结果优先恢复最近来源，不依赖之前的分页游标。
     def home(self):
-        self.navigate(self.scope if self.page.pages.currentWidget() != self.page.inner else Scope())
+        if self.page.pages.currentWidget() != self.page.inner:
+            self.navigate(self.scope, location=self.initial or self.snapshot())
+        elif self.scope.kind == "tag" and self.sources:
+            self.restore(self.sources.pop())
+        else:
+            self.navigate(Scope())
 
     # 按当前窗口内的浏览历史后退或前进。
     def go(self, delta):
@@ -263,9 +372,9 @@ class ShelfController(QObject):
             self.navigate(self.history[index], remember=False)
 
     # 每次切换重新读取分类有效排序，虚拟范围仅查询其临时值。
-    def navigate(self, scope, remember=True):
+    def navigate(self, scope, remember=True, location=None):
         if remember:
-            self.initial = {}
+            self.initial = location or {}
         self.count.show()
         self.page.pages.setCurrentWidget(self.page.inner)
         self.page.switches[1].setEnabled(True)
@@ -301,9 +410,9 @@ class ShelfController(QObject):
         # 分类继承关系由核心解析，虚拟范围不带真实分类 UUID。
         def fetch():
             category = scope.uuid if scope.kind == "category" else None
-            tags = [scope.uuid] if scope.kind == "tag" else []
+            tags = list(scope.tags)
             order = SortSpec(*temp) if temp else settings.get_shelf_sort(category)
-            query = ListQuery("all" if tags else scope.kind, category, tags, order, 60, cursor)
+            query = ListQuery("all" if scope.kind == "tag" else scope.kind, category, tags, order, 60, cursor)
             return (order.field, order.direction), docs.list(query)
 
         # 只接纳当前请求，模型层额外防止游标或 epoch 不匹配。
@@ -321,10 +430,14 @@ class ShelfController(QObject):
             if scope.kind == "category":
                 title = self.categories[scope.uuid].name
             elif scope.kind == "tag":
-                title = "# " + self.tags[scope.uuid].name
+                title = ""
             else:
                 title = self.page.nav.buttons[scope].accessibleName()
+            if scope.tags:
+                title = (title + "  " if title else "") + " + ".join("# " + self.tags[k].name for k in scope.tags)
             self.page.title.setText(title)
+            self.page.back.setVisible(scope.kind == "tag")
+            self.page.filters.setChecked(bool(scope.tags))
             self.page.empty.setVisible(not self.model.items)
             self.page.view.setVisible(bool(self.model.items))
             self.count.setText(self.tr("{} 篇文档").format(str(len(self.model.items)) + ("+" if page.cursor else "")))
@@ -334,7 +447,8 @@ class ShelfController(QObject):
             self.reading = None
             if self.initial:
                 self._restore_anchor()
-            self.window.statusBar().showMessage(self.tr("已就绪"))
+            self.window.statusBar().showMessage(self.feedback or self.tr("已就绪"))
+            self.feedback = ""
 
         # 版本漂移时回到新首屏，不再使用过期游标；显式取消不自动重试。
         def failed(error):
@@ -366,10 +480,18 @@ class ShelfController(QObject):
             QTimer.singleShot(0, self, lambda: self._load(self.model.cursor)
                               if self.initial and not self.closed and not self.reading else None)
             return
-        self.initial = {}
-        if row is not None:
-            view.setCurrentIndex(self.model.index(row))
-        view.verticalScrollBar().setValue(scroll)
+        state, self.initial = self.initial, {}
+        selected = state.get("selected", key)
+        selected_row = next((i for i, item in enumerate(self.model.items) if item.uuid == selected), None)
+        if selected_row is not None:
+            view.setCurrentIndex(self.model.index(selected_row))
+        offset = state.get("offset")
+        bar = view.verticalScrollBar()
+        if row is not None and type(offset) is int and abs(offset) < 100000:
+            scroll = bar.value() + view.visualRect(self.model.index(row)).top() - offset
+        elif key and row is None:
+            scroll = 0
+        bar.setValue(scroll)
 
     # 只写用户改动时捕获的真实分类；失败时保留旧控件值，切换后不覆盖新范围。
     def sort(self, key, direction):
@@ -401,6 +523,7 @@ class ShelfController(QObject):
         if not item:
             return
         popup = menu(view, item.title)
+        popup.addAction(self.tr("编辑标签"), lambda: self.edit_tags([item]))
         popup.addAction(self.tr("打开文档"), lambda: self.open_document(item.uuid))
         popup.addAction(self.tr("取消收藏") if item.favorite else self.tr("加入收藏"),
                         lambda: self.favorite(item.uuid, not item.favorite))
@@ -444,7 +567,40 @@ class ShelfController(QObject):
 
         self.submit(self.tr("打开文档"), lambda: docs.get(key), show)
 
-    # 新建要求非空标题，可选当前库分类；文档标签选择器由后续功能接入。
+    # 对话框期间冻结选择与版本，失败保留原摘要和计数。
+    def edit_tags(self, items, epoch=None):
+        if not items:
+            return
+        epoch = self.model.epoch if epoch is None else epoch
+        ids = [item.uuid for item in items]
+        dialog = Dialog(self.window, self.tr("编辑标签 · {} 篇").format(len(ids)), self.tr("应用"))
+        picker = TagPicker(self.tags.values(), items)
+        dialog.body.addWidget(picker)
+        dialog.confirm.setEnabled(False)
+        picker.changed.connect(dialog.confirm.setEnabled)
+        if dialog.exec():
+            add, remove, docs = picker.add, picker.remove, self.docs
+
+            # 核心返回去重后的实际数量，之后重新读取导航，避免本地增减推算。
+            def saved(result):
+                self.feedback = self.tr("已更新 {} 篇，新增 {} 条关联，移除 {} 条关联").format(
+                    result.active_documents, result.added_links, result.removed_links)
+                if len(ids) == 1:
+                    self.initial = self.snapshot()
+                self.refresh_navigation()
+
+            self.submit(self.tr("编辑标签"), lambda: docs.change_tags(ids, add, remove, epoch),
+                        saved, write=True, failed=lambda error: self.rejected(len(ids), error))
+        dialog.deleteLater()
+
+    # 整批事务失败或被拒绝时明确未改变的篇数。
+    def rejected(self, count, error):
+        reason = error_text(error.code) if error else self.tr("操作未执行")
+        if error and error.message_key == "content.stale_selection":
+            reason = self.tr("文档库已更改，请刷新并重新选择")
+        self.window.statusBar().showMessage(self.tr("{} 篇未更改，{}").format(count, reason))
+
+    # 新建同时传入可选分类与标签，避免创建后第二次写入失败。
     def create(self):
         dialog = Dialog(self.window, self.tr("新建文档"), self.tr("创建文档"))
         title = field(self.tr("文档标题"))
@@ -458,13 +614,21 @@ class ShelfController(QObject):
             category.addItem(paths[item.uuid][:-3], item.uuid)
         category.setCurrentIndex(max(0, category.findData(self.scope.uuid)))
         dialog.body.addWidget(category)
+        picker = TagPicker(self.tags.values())
+        dialog.body.addWidget(picker)
         dialog.confirm.setEnabled(False)
         title.textChanged.connect(lambda value: dialog.confirm.setEnabled(bool(value.strip())))
         title.setFocus()
         if dialog.exec():
             text, key, docs = title.text(), category.currentData(), self.docs
-            self.submit(self.tr("新建文档"), lambda: docs.create(text, key),
-                        lambda item: self.open_document(item.uuid), write=True)
+            tags = picker.add
+
+            # 新建带标签的文档后刷新侧栏计数并打开。
+            def created(item):
+                self.refresh_navigation()
+                self.open_document(item.uuid)
+
+            self.submit(self.tr("新建文档"), lambda: docs.create(text, key, tags), created, write=True)
         dialog.deleteLater()
 
     # 拖放只发目标层及最终位置，改名、删除不自行改 Qt 行或链接。

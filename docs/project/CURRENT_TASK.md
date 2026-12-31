@@ -6,7 +6,7 @@
 
 ## 当前功能与阶段
 
-阶段三已完成至 P3.5。[阶段三测试与教学进度](../testing/stage3.md)
+阶段三已完成至 P3.6。[阶段三测试与教学进度](../testing/stage3.md)
 
 阶段三所有界面遵循[天蓝书架设计稿](../uidesign/MarkdownShelf-UI-SkyBlue.pdf)，浅色第 1–45 页、深色第 46–90 页。以第 44–45、89–90 页统一颜色、文字、焦点及交互。业务边界与分期以 V4.0 为准。
 
@@ -15,6 +15,8 @@
 阶段一 P1.1 至 P1.7 已结束。P1.5 至 P1.7 按用户指示逐项直接提交，无需另等交付验收。[阶段一测试与教学汇总](../testing/stage1.md)
 
 ## 需求与测试
+
+P3.6 文档标签选择器及卡片、属性页标签导航 · [讲解](../development/P3.6_picker.md) · [验证](../testing/P3.6_picker.md)
 
 P3.5 独立标签管理页 · [讲解](../development/P3.5_tags.md) · [验证](../testing/P3.5_tags.md)
 
@@ -59,6 +61,20 @@ P3.1 Design Tokens、ThemeManager 和基础组件 · [讲解](../development/P3.
 [P1.3 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p13-文件夹库初始化与检查)列出 REQ-P1.3-01 至 REQ-P1.3-07，关联 T01 的文件夹库部分、T11 的未来 schema 拒绝写入和 T18 的 C++/Python 契约。另见 [P1.3 学习文档](../development/P1.3_library_foundation.md)和 [P1.3 验证记录](../testing/P1.3_library_foundation.md)。
 
 [P1.2 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p12-c-sqlite-基础)包含 REQ-P1.2-01 至 REQ-P1.2-06 和对应测试。另见 [P1.2 学习文档](../development/P1.2_sqlite_foundation.md)、[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)和[决策记录](DECISIONS.md)。前置功能见 [P1.1 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p11-可重复构建与最小绑定)及 [P1.1 验证记录](../testing/P1.1_build_and_abi.md)。
+
+## P3.6 至 P3.10 实施方案
+
+2026-12-31 用户授权五项依次直接提交。清单已有条目至 P3.5，每项同步补录。共用 §1.1–1.2、§2.1–2.4、§3.3–3.4、§4.1–4.3、§9.1、§10.1、§10.4、§12。沿用天蓝书架第 44–45、89–90 页及现有令牌。依赖 P3.1–5、P2 核心和 P1.7 桥，逐项执行 [双配置命令](../testing/stage3.md#复现命令)，核心变动按 README 严格构建、安装并检查格式。写入使用同库队列，Qt 主线程只处理交互与值结果。
+
+| 功能与需求 | 章节、设计稿页码和文件 | 约束与验收 |
+| --- | --- | --- |
+| P3.6 · REQ-P3.6-01–04 | §4.4、§6.2，1、5–6、17、24–26 及暗色页。controllers/shelf、tags、models/shelf、ui/components、pages/shelf | T15。复用 change_tags 预览部分关系，验证计数、回滚、焦点隔离、UUID 合取及合并删除后按锚点返回。 |
+| P3.7 · REQ-P3.7-01–04 | §4.4、§6.2，20、65。domain/documents、bindings、controllers、ui/components/documents | T02。当前结果跨页选择，以版本保护移动、标签和收藏。验证 Esc、失效、投影和整体回滚。 |
+| P3.8 · REQ-P3.8-01–04 | §6.1–6.2、§9.2–9.3，3、27、48、72。controllers/search、jobs、ui/pages/search | T05。后台读快照，验证防抖、Enter、取消、来源与相关度、筛选、分页、迟到拒收、打开及清空定位。 |
+| P3.9 · REQ-P3.9-01–04 | §5.1–5.3、§6.3，2、7、47、52。editor/view、bridge、src/editor/src | T03。复用本地 Vditor 与纯源码，验证新页与恢复模式、组合输入、往返保真及失败保留。 |
+| P3.10 · REQ-P3.10-01–04 | §4.4、§5.1–5.3，2、7、10–15 及暗色页。controllers/workspace、ui/window、ui/pages、core/settings、bindings | T03、T04。UUID 唯一，验证切换、批量关闭、脏标记、工作区位置及跳过失效文档。 |
+
+设计稿中的未来命令按 §10.4–10.5 分期，批量导出、回收站、正式自动保存、草稿、大纲和查找分别留给所属单元。本轮没有修改产品规格。
 
 ## P3.1 至 P3.5 实施方案
 
@@ -151,6 +167,7 @@ P3.1 Design Tokens、ThemeManager 和基础组件 · [讲解](../development/P3.
 
 | 确认事项 | 状态 | 用户回复定位 |
 | --- | --- | --- |
+| P3.6 至 P3.10 | 免逐项批准和等待验收 | 2026-12-31，用户要求本轮直接提交，所有 UI 继续遵循天蓝书架设计稿。 |
 | P3.1 至 P3.5 | 免逐项批准和等待验收 | 2026-12-31，用户要求直接提交，第三阶段所有 UI 遵循天蓝版 PDF。 |
 | P1.6 至 P1.7 本轮继续 | 用户重申直接提交 | 2026-12-27，用户回复「1.6到1.7完成，这次不需要我批准，直接提交即可」。 |
 | P2.1 至 P2.5 本轮直接提交 | 免逐项批准和等待验收 | 2026-12-28，用户回复「2.1到2.5完成，这次不需要我批准，直接提交即可」。 |
@@ -168,6 +185,8 @@ P3.1 Design Tokens、ThemeManager 和基础组件 · [讲解](../development/P3.
 | P1.4 交付与本轮范围 | 用户确认继续 | 2026-12-27，用户回复「继续，之后这几块内容不需要我验收，直接提交即可」。该例外仅适用于本轮至 P1.7。 |
 
 ## 已完成内容
+
+P3.6 文档标签选择器及卡片、属性页标签导航。单篇和批量选择器预览实际关联增减，部分关系可以不动。
 
 P3.5 独立标签管理页。独立标签管理页显示活跃篇数，名称和数量按 UUID 进入关联书架。
 
@@ -214,6 +233,8 @@ P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提
 P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m markdownshelf --editor-probe` 运行独立内存样机。验证 IR、纯源码、图片、主题、消息时序、字符偏移和资源隔离。默认入口保持原有应用壳，样机不持久化正文。
 
 ## 已执行测试
+
+P3.6 Debug、Release 各通过 49 项 CTest、171 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P3.6_picker.md)
 
 P3.5 Debug、Release 各通过 49 项 CTest、166 项 pytest，0 失败、0 跳过。 [验证记录](../testing/P3.5_tags.md)
 
@@ -263,4 +284,4 @@ P1.7 Debug 和 Release 各通过 26 项 CTest、88 项 pytest，含 8 项真实 
 
 ## 当前待处理事项与下一步
 
-本轮直接提交授权到 P3.5 为止。下一功能 P3.6 文档标签选择器及卡片、属性页标签导航，尚未开始，继续遵循天蓝设计稿。
+本轮直接提交授权到 P3.10 为止。下一功能 P3.7 书架多选与批量管理命令，尚未开始。继续遵循天蓝设计稿。

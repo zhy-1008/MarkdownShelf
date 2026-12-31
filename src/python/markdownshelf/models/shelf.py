@@ -12,6 +12,20 @@ class Scope:
     kind: str = "all"
     # 只有分类和标签具有实体 UUID。
     uuid: str | None = None
+    # 除独立标签范围首项之外的合取条件，也可叠加到分类或收藏。
+    filters: tuple[str, ...] = ()
+
+    # 按点击顺序去重，供书架查询和侧栏共同使用。
+    @property
+    def tags(self):
+        return tuple(dict.fromkeys(((self.uuid,) if self.kind == "tag" else ()) + self.filters))
+
+    # 独立结果失去最后一项时回首页，组合范围保留其本来含义。
+    def with_tags(self, keys):
+        keys = tuple(dict.fromkeys(keys))
+        if self.kind == "tag":
+            return Scope("tag", keys[0], keys[1:]) if keys else Scope()
+        return Scope(self.kind, self.uuid, keys)
 
 
 # 书架双视图共享的主线程摘要模型，仅保留加载过的页面及下一游标。

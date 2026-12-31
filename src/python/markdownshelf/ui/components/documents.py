@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
 
 from ..theme.tokens import COVERS, METRICS as M
 from .base import icon
+from .tag_picker import TagLink
 from .books import cover
 from ..pages.welcome import local_time
 
@@ -70,21 +71,6 @@ class DocumentDelegate(QStyledItemDelegate):
             self._row(p, item, t, rect.width(), category, selected)
         p.restore()
 
-    # 逐个测量标签，空间不足时省略，完整名称保留在提示及属性栏。
-    def _tags(self, p, item, t, x, y, end):
-        font = QFont([t["font"], t["chinese"]])
-        font.setPixelSize(t["small"])
-        for tag in item.tags:
-            width = min(QFontMetrics(font).horizontalAdvance(tag.name) + t["pad"] + t["xs"], end - x)
-            if width < t["control"]:
-                break
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(t["chip"]))
-            p.drawRoundedRect(QRect(x, y, width, t["lineHeight"]), t["xs"], t["xs"])
-            text(p, QRect(x + t["sm"], y, width - t["pad"], t["lineHeight"]),
-                 tag.name, t["muted"], t["small"])
-            x += width + t["sm"]
-
     # 封面右侧显示标题、两行摘要、标签和分类时间；空正文使用中文空态。
     def _card(self, p, item, t, width, category):
         gap, pad, line = t["gap"], t["pad"], t["lineHeight"]
@@ -110,7 +96,6 @@ class DocumentDelegate(QStyledItemDelegate):
             split += 1
         for offset, segment in enumerate((summary[:split], summary[split:])):
             text(p, QRect(x, top + line + gap + offset * line, w, line), segment, t["muted"], t["nav"])
-        self._tags(p, item, t, x, top + line * 4, x + w)
         bottom = top + t["bookHeight"] - line
         icon("folder", t["muted"]).paint(p, QRect(x, bottom + t["xs"], pad, pad))
         text(p, QRect(x + line, bottom, w - t["bookWidth"], line), category, t["muted"], t["small"])
@@ -126,7 +111,6 @@ class DocumentDelegate(QStyledItemDelegate):
         if item.favorite:
             text(p, QRect(b - pad * 2, 0, pad * 2, height), "★", t["star"], t["body"])
         text(p, QRect(b, 0, c - b - pad, height), category, t["muted"], t["nav"])
-        self._tags(p, item, t, c, (height - t["lineHeight"]) // 2, d)
         text(p, QRect(d, 0, width - d - pad, height), local_time(item.modified_at), t["muted"],
              t["small"], right=True)
 
@@ -135,6 +119,10 @@ class DocumentDelegate(QStyledItemDelegate):
 class Documents(QListView):
     # 只有明确双击或回车才发出打开意图。
     opened = Signal(str)
+    # 标签导航不改变当前书架选择。
+    tag_activated = Signal(str)
+    # 只为可见行保存可聚焦控件，按文档和标签身份复用。
+    links: dict
     # 当前是否按多列排列。
     grid: bool
     # 仅在绘制时读取最新主题。
@@ -145,6 +133,7 @@ class Documents(QListView):
         super().__init__()
         self.themes, self.grid = themes, True
         self.setAccessibleName(self.tr("书架"))
+        self.links = {}
         self.setModel(model)
         self.setItemDelegate(DocumentDelegate(self))
         self.setFlow(QListView.Flow.LeftToRight)
@@ -157,6 +146,51 @@ class Documents(QListView):
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.doubleClicked.connect(lambda index: self.opened.emit(index.data(Qt.ItemDataRole.UserRole).uuid))
         themes.theme_changed.connect(self._repaint)
+
+    # 叠加独立按钮，只遍历可见的卡片，长列表滚动时回收离屏控件。
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        area = self.viewport().rect()
+        row = max(0, self.indexAt(area.topLeft()).row())
+        visible = {}
+        while row < self.model().rowCount():
+            index = self.model().index(row)
+            rect = self.visualRect(index)
+            if rect.top() > area.bottom() or not rect.isValid():
+                break
+            item = index.data(Qt.ItemDataRole.UserRole)
+            width = rect.width()
+            if self.grid:
+                x = min(M["bookWidth"], width // 3) + M["gap"] + M["pad"]
+                y = (M["cardHeight"] - M["bookHeight"]) // 2 + 4 * M["lineHeight"]
+                end = width - M["pad"]
+            else:
+                x, end = columns(width)[2:]
+                y = (M["row"] - M["lineHeight"]) // 2
+            for tag in item.tags:
+                if end - x < M["control"]:
+                    break
+                key = item.uuid, tag.uuid
+                link = self.links.pop(key, None)
+                if link is None or link.toolTip() != tag.name:
+                    if link:
+                        link.deleteLater()
+                    link = TagLink(tag)
+                    link.setParent(self.viewport())
+                    link.tag_activated.connect(self.tag_activated)
+                available = end - x - M["pad"] - M["sm"]
+                name = link.fontMetrics().elidedText(tag.name, Qt.TextElideMode.ElideRight, available)
+                link.setText(name.replace("&", "&&"))
+                size = min(end - x, link.fontMetrics().horizontalAdvance(name) + M["pad"] + M["sm"])
+                link.setGeometry(rect.x() + x, rect.y() + y, size, M["lineHeight"])
+                link.show()
+                visible[key] = link
+                x += size + M["sm"]
+            row += 1
+        for link in self.links.values():
+            link.hide()
+            link.deleteLater()
+        self.links = visible
 
     # 重绘封面及文案，忽略信号上的快照参数。
     def _repaint(self, theme):

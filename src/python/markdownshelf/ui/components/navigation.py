@@ -185,7 +185,8 @@ class Navigation(QFrame):
     def select(self, scope):
         self.manage_button.setChecked(scope is None)
         for key, button in self.buttons.items():
-            button.setChecked(key == scope)
+            button.setChecked(bool(scope) and (key.uuid in scope.tags if key.kind == "tag" else
+                              key == Scope(scope.kind, scope.uuid)))
         node = self.nodes.get(scope.uuid) if scope and scope.kind == "category" else None
         self.tree.setCurrentItem(node)
         if node:

@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit
 
 from _markdownshelf_core import Document, Library, LibraryLease, Taxonomy
@@ -11,6 +11,7 @@ from markdownshelf.app.diagnostics import new_operation_id
 from markdownshelf.controllers.shelf import ShelfController
 from markdownshelf.models.shelf import Scope
 from markdownshelf.ui.components.base import Button
+from markdownshelf.ui.components.tag_picker import TagLink, TagPicker
 from markdownshelf.ui.theme import ThemeManager
 
 
@@ -183,3 +184,82 @@ def test_late_tag_preview(manager, qtbot, monkeypatch):
     shelf.page.tab.click()
     settle(qtbot, shelf)
     assert not prompts and set(shelf.tags) == {a, b} and not page.isVisible()
+
+
+# 对部分关系只处理明确指定的项，提交失败整批保持原状。
+@pytest.mark.parametrize("fail", [False, True])
+def test_pick_relations(manager, qtbot, fail):
+    s, _, a, b, db = manager
+    s.page.tab.click()
+    settle(qtbot, s)
+    items = [item for item in s.model.items if len(item.tags) == 1]
+
+    # 使用同一选择器检查部分选中、差集预览与筛选后的保留关系。
+    def pick():
+        dialog = QApplication.activeModalWidget()
+        picker = dialog.findChild(TagPicker)
+        assert picker.rows[b].checkState() == Qt.CheckState.PartiallyChecked
+        picker.rows[a].setCheckState(Qt.CheckState.Checked)
+        picker.findChild(QLineEdit).setText("Beta")
+        assert picker.add == [a] and not picker.remove and "新增 1" in picker.preview.text()
+        dialog.confirm.click()
+
+    if fail:
+        db.execute("CREATE TRIGGER stop BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END")
+    QTimer.singleShot(0, pick)
+    s.edit_tags(items)
+    settle(qtbot, s)
+    assert s.tags[a].active_documents == (2 if fail else 3)
+    assert s.tags[b].active_documents == 2
+    assert sum(len(s.docs.get(item.uuid).tags) for item in items) == (2 if fail else 3)
+
+
+# 真正的卡片和属性按钮使用键鼠进入交集，回退不依赖旧页。
+@pytest.mark.parametrize("grid", [False, True])
+def test_chip_return(manager, qtbot, grid):
+    s, _, a, b, db = manager
+    s.page.tab.click()
+    settle(qtbot, s)
+    s.page.set_grid(grid)
+    view = s.page.view
+    opened = []
+    view.opened.connect(opened.append)
+    index = next(i for i, item in enumerate(s.model.items) if len(item.tags) == 2)
+    key = s.model.items[index].uuid
+    view.setCurrentIndex(s.model.index(index))
+    s.page.toggle(1)
+    qtbot.waitUntil(lambda: (key, a) in view.links)
+    link = view.links[key, a]
+    qtbot.mouseDClick(link, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(link, Qt.MouseButton.LeftButton)
+    settle(qtbot, s)
+    assert s.scope == Scope("tag", a) and not opened
+    index = next(i for i, item in enumerate(s.model.items) if item.uuid == key)
+    view.setCurrentIndex(s.model.index(index))
+    link = next(v for v in s.page.details.findChildren(TagLink) if v.key == b)
+    qtbot.keyClick(link, Qt.Key.Key_Return)
+    settle(qtbot, s)
+    assert s.scope.tags == (a, b) and [i.uuid for i in s.model.items] == [key]
+    assert not opened and s.docs.get(key).last_read_at is None
+    s.page.set_grid(not grid)
+    for scope in (Scope("tag", a), Scope()):
+        s.page.back.click()
+        settle(qtbot, s)
+        assert s.scope == scope and view.grid == grid
+        assert view.currentIndex().data(Qt.ItemDataRole.UserRole).uuid == key
+
+
+# 合并替换当前和待返回状态的 UUID，删除清理最后的筛选。
+def test_remap_sources(manager, qtbot):
+    s, _, a, b, db = manager
+    s.page.tab.click()
+    settle(qtbot, s)
+    for key in (a, b):
+        s.tag(key)
+        settle(qtbot, s)
+    s.tag_manager._saved(s.taxonomy.merge_tags(a, b))
+    settle(qtbot, s)
+    assert s.scope.tags == (b,) and s.decode(s.sources[-1]).tags == (b,)
+    s.tag_manager._saved(s.taxonomy.delete_tag(b))
+    settle(qtbot, s)
+    assert s.scope == Scope() and "删除标签" in s.window.statusBar().currentMessage()

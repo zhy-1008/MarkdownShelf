@@ -100,14 +100,7 @@ class TagController(QObject):
         if removed:
             target = result.retained_uuid
             self.focus_key = target
-            before = Scope("tag", removed)
-            after = Scope("tag", target) if target else Scope()
-            shelf.history = [after if item == before else item for item in shelf.history]
-            if shelf.scope == before:
-                shelf.scope = after
-            if shelf.displayed == before:
-                shelf.displayed = after
-            shelf.temporary.pop(before, None)
+            shelf.remap(removed, target)
             message = self.tr("已合并标签") if target else self.tr("已删除标签并清除相关筛选")
             message += self.tr("，影响活跃文档 {} 篇、回收站文档 {} 篇。").format(
                 result.active_documents, result.trashed_documents)

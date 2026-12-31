@@ -49,7 +49,7 @@ class QtThemeAdapter:
             QPushButton[kind="danger"] {{ background:transparent; border-color:transparent; }}
             QPushButton[kind="nav"] {{ text-align:left; padding-left:{gap}px; }}
             QPushButton[kind="link"] {{ color:{link}; }}
-            QPushButton[kind="chip"] {{ background:{chip}; color:{muted}; font-size:{small}px; }}
+            QPushButton[kind="chip"] {{ background:{chip}; color:{muted}; font-size:{small}px; padding:0 {xs}px; }}
             QPushButton:hover, QToolButton:hover, QComboBox:hover {{ background:{hover}; color:{text}; }}
             QPushButton:checked, QPushButton[kind="nav"]:checked, QPushButton[kind="chip"]:checked {{
                 background:{selected}; color:{link}; font-weight:{weight};
