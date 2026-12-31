@@ -18,6 +18,7 @@ from ..ui.components.base import Dialog, field, label, menu
 from ..ui.pages.shelf import Shelf
 from ..ui.components.forms import ask_name, confirm
 from .tags import TagController
+from .search import SearchController
 from ..ui.theme.tokens import METRICS as M
 
 
@@ -90,6 +91,8 @@ class ShelfController(QObject):
     closed: bool
     # 标签管理页和写入命令由专用控制器持有。
     tag_manager: TagController
+    # 独立搜索请求、筛选及来源位置。
+    search: SearchController
     # 底部显示文档数。
     count: object
 
@@ -144,6 +147,7 @@ class ShelfController(QObject):
         QShortcut("Ctrl+Shift+E", page, activated=self.home)
         self._restore()
         self.tag_manager = TagController(self)
+        self.search = SearchController(self, session, themes)
         self.refresh_navigation()
 
     # 状态只接受有界尺寸、枚举及有效实体，配置损坏不影响业务内容。
@@ -348,6 +352,7 @@ class ShelfController(QObject):
         def convert(scope):
             return scope.with_tags(target if k == removed else k for k in scope.tags if k != removed or target)
 
+        self.search.remap(removed, target)
         self.generation += 1
         self.reading = None
         self.history = [convert(item) for item in self.history]
@@ -653,7 +658,7 @@ class ShelfController(QObject):
         self.submit(self.tr("更新收藏"), lambda: docs.mutate_batch([key], "favorite", value), saved, write=True)
 
     # 在只读窗口实际展示后才登记最近阅读，不会因选择或属性刷新改变顺序。
-    def open_document(self, key):
+    def open_document(self, key, failed=None):
         docs = self.docs
 
         # 标题按纯文本展示，源码预览没有可写缓冲或自动提交。
@@ -670,9 +675,11 @@ class ShelfController(QObject):
             body.setPlaceholderText(self.tr("暂无正文"))
             layout.addWidget(body)
             dialog.open()
-            self.submit(self.tr("记录阅读"), lambda: docs.mark_read(key), lambda _: self._load(), write=True)
+            self.submit(self.tr("记录阅读"), lambda: docs.mark_read(key),
+                        lambda _: self._load() if self.page.pages.currentWidget() == self.page.inner else None,
+                        write=True)
 
-        self.submit(self.tr("打开文档"), lambda: docs.get(key), show)
+        self.submit(self.tr("打开文档"), lambda: docs.get(key), show, failed=failed)
 
     # 对话框期间冻结选择与版本，失败保留原摘要和计数。
     def edit_tags(self, items, epoch=None):

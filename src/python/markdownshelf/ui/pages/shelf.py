@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from ..components.base import Button, bar, label, menu
+from ..components.base import Button, bar, field, icon, label, menu
 from ..components.books import cover
 from ..components.tag_picker import TagLink
 from ..components.documents import Documents, columns, cover_key, text
@@ -172,6 +172,10 @@ class Shelf(QWidget):
     switches: list
     # 由核心字段映射到菜单名称。
     fields: dict
+    # 顶栏搜索框跨页面保留输入法与原生选择行为。
+    search: object
+    # 搜索结果与文档标签页共用的工作区栏。
+    tabs: QWidget
     # 顶部书架入口。
     tab: Button
 
@@ -205,7 +209,7 @@ class Shelf(QWidget):
         for i, button in enumerate(self.switches):
             button.clicked.connect(lambda _, n=i: self.toggle(n))
         stack.addWidget(self._toolbar(themes))
-        tabs = bar(self.tr("工作区"))
+        self.tabs = tabs = bar(self.tr("工作区"))
         tabs.setFixedHeight(M["tabs"])
         tabs.setProperty("panel", "side")
         self.tab = Button(self.tr("书架"), "normal", "library")
@@ -272,8 +276,10 @@ class Shelf(QWidget):
         line.setContentsMargins(M["sm"], 0, M["pad"], 0)
         for button in [self.switches[0], *self.history]:
             line.addWidget(button)
-        search = Button(self.tr("搜索标题、正文、分类或标签"), "nav", "search")
-        search.setEnabled(False)
+        self.search = search = field(self.tr("搜索标题、正文、分类或标签"))
+        search.setToolTip(self.tr("全局搜索  Ctrl + Shift + F"))
+        glyph = search.addAction(icon("search", themes.current.tokens["muted"]), search.ActionPosition.LeadingPosition)
+        themes.theme_changed.connect(lambda theme: glyph.setIcon(icon("search", theme.tokens["muted"])))
         search.setMaximumWidth(M["cardWidth"])
         line.addWidget(search, 1)
         line.addStretch()

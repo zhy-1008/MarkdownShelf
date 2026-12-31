@@ -236,3 +236,19 @@ def test_move_and_index(opened):
     assert docs.mutate_batch(ids, "move", category_uuid=sample["category_uuid"]).changed_uuids == sorted(ids)
     assert not search.query(core.SearchQuery("allocator")).items
     assert all(docs.get(key).revision == 1 for key in ids)
+
+
+# 长原文的窗口必须按字节精确定位，保留三类来源并避免切断非 BMP 字符。
+def test_excerpts_in_snapshot(opened):
+    search, docs, tree, db, _ = opened
+    body = ("📚" * 96 + " needle " + "书" * 120 + "\n\n`needle`\n\n"
+            + "~~~cpp\nneedle\n~~~\n" + "📚" * 100)
+    write(docs, docs.create("标题").uuid, body)
+    hit = search.query(core.SearchQuery("needle")).items[0]
+    assert hit.summary == body[:160]
+    assert set(hit.excerpts) == set(SAMPLE["sources"])
+    for source, (start, text) in hit.excerpts.items():
+        assert body.encode()[start:].startswith(text.encode())
+        assert len(text.encode()) <= SAMPLE["excerpt_max_bytes"]
+        match = next(pos for pos in hit.matches["body"] if pos.source == source)
+        assert text.encode()[match.start-start:match.end-start] == b"needle"

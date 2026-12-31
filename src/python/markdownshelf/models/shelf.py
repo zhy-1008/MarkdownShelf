@@ -58,6 +58,12 @@ class ShelfModel(QAbstractListModel):
         if role == Qt.ItemDataRole.ToolTipRole:
             return "\n".join([item.title, item.summary, " · ".join(t.name for t in item.tags)])
 
+    # 显式清空搜索时释放所有命中及查询游标，保留已知的内容版本下界。
+    def clear(self):
+        self.beginResetModel()
+        self.items, self.cursor = [], None
+        self.endResetModel()
+
     # 只在首屏或游标匹配时提交数据；追加前再次检查版本，避免混页。
     def publish(self, page, cursor=None) -> bool:
         rows = page.items

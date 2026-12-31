@@ -52,6 +52,7 @@ void bind_search(py::module_ &module) {
         .def_readonly("category_path", &SearchHit::category_path)
         .def_readonly("tag_names", &SearchHit::tag_names)
         .def_readonly("matches", &SearchHit::matches)
+        .def_readonly("excerpts", &SearchHit::excerpts)
         .def_readonly("relevance_score", &SearchHit::relevance_score);
     py::class_<SearchPage>(module, "SearchPage")
         .def_readonly("items", &SearchPage::items)

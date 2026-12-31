@@ -22,6 +22,7 @@ COLORS = MappingProxyType({
     "hover": ("#DFEFFA", "#203D57"),
     "pressed": ("#AADDF6", "#275678"),
     "disabled": ("#67839B", "#89A3B9"),
+    "match": ("#FFE49A", "#6B5020"),
     "star": ("#C57109", "#FFB851"),
     "code": ("#F1F7FB", "#0D1A2B"),
     "keyword": ("#77489A", "#D9B5FF"),

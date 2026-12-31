@@ -4,13 +4,14 @@ import pytest
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QComboBox, QPlainTextEdit
 
-from _markdownshelf_core import Document, EditToken, Library, LibraryLease, Taxonomy
+from _markdownshelf_core import Search, Document, EditToken, Library, LibraryLease, Taxonomy
 from markdownshelf.app.bootstrap import create_window
 from markdownshelf.app.diagnostics import new_operation_id
 from markdownshelf.controllers.shelf import ShelfController
 from markdownshelf.models.shelf import Scope
 from markdownshelf.ui.components.base import Button
 from markdownshelf.ui.components.documents import cover_key
+from markdownshelf.ui.pages.search import lines
 from markdownshelf.ui.theme import ThemeManager
 
 
@@ -278,3 +279,113 @@ def test_batch_commands(desktop, qtbot):
     settle(qtbot, s)
     assert all(item.category.uuid == target for item in s.model.items)
     assert not s.page.batch.isVisible() and "已更改 3 篇" in s.window.statusBar().currentMessage()
+
+
+# 输入搜索并等待请求终态，避免测试把排队误判为无结果。
+def lookup(qtbot, search, text):
+    search.edit.setText(text)
+    qtbot.keyClick(search.edit, Qt.Key.Key_Return)
+    assert not search.timer.isActive()
+    qtbot.waitUntil(lambda: search.ticket is None and search.page.results.isEnabled())
+
+
+# 祖先与正文合取，UTF-16 区间含代理对，切换主题也不改变来源和得分。
+def test_global_results(desktop, qtbot):
+    s, session = desktop(True)
+    item = next(i for i in s.model.items if i.tags)
+    body = "📚 allocator\n\n`allocator`\n\n~~~cpp\nallocator\n~~~"
+    s.docs.save(item.uuid, 2, body, "manual", EditToken(str(uuid4()), 2))
+    Search(session).rebuild()
+    s.page.set_grid(False)
+    s.navigate(Scope("category", item.category.uuid))
+    settle(qtbot, s)
+    s.page.view.setCurrentIndex(s.model.index(0))
+    search = s.search
+    qtbot.mouseClick(search.edit, Qt.MouseButton.LeftButton)
+    lookup(qtbot, search, "语言 allocator")
+    hit, = search.model.items
+    assert hit.uuid == item.uuid and hit.relevance_score > 0
+    assert set(hit.matches) == {"body", "category_path"}
+    rows = {k: (v, m) for k, v, m in lines(hit)}
+    assert rows["body_text"] == ("📚 allocator", [[3, 12]])
+    assert all(rows[k][1] for k in ("inline_code", "code_block", "category_path"))
+    search.page.order.setCurrentIndex(2)
+    qtbot.waitUntil(lambda: search.ticket is None)
+    assert search.model.items[0].relevance_score == hit.relevance_score
+    s.page.view.themes.toggle()
+    assert not search.page.results.grab().isNull()
+    search.page.results.setCurrentIndex(search.model.index(0))
+    qtbot.keyClick(search.page.results, Qt.Key.Key_Return)
+    settle(qtbot, s)
+    assert s.docs.get(item.uuid).last_read_at is not None
+    search.show()
+    assert search.edit.text() == "语言 allocator"
+    search.edit.clear()
+    settle(qtbot, s)
+    assert not search.active() and not s.page.view.grid
+    assert s.scope.uuid == item.category.uuid and s.page.view.currentIndex().row() == 0
+
+
+# 空白筛选不依赖索引，多个标签必须同时关联，修改排序不写入分类。
+def test_global_filters(desktop, qtbot):
+    s, session = desktop(True)
+    item = next(i for i in s.model.items if i.tags)
+    second = s.taxonomy.create_tag("第二")
+    s.docs.create("交集", item.category.uuid, [second.uuid, item.tags[0].uuid])
+    s.refresh_navigation()
+    settle(qtbot, s)
+    search = s.search
+    search.show()
+    page = search.page
+    page.category.setCurrentIndex(page.category.findData(item.category.uuid))
+    for action in page.tags.menu().actions():
+        action.trigger()
+    qtbot.waitUntil(lambda: search.ticket is None)
+    hit, = search.model.items
+    assert hit.title == "交集" and hit.relevance_score is None
+    assert len(page.keys()) == 2 and not search.typed
+    page.clear.click()
+    assert not search.active() and not page.keys()
+
+
+# 每次输入在防抖之前立即撤销前一票据，迟到成功不得改变新结果。
+def test_global_cancel_late(desktop, qtbot, monkeypatch):
+    from markdownshelf.jobs import JobState
+    from markdownshelf.jobs.protocol import JobUpdate, Progress
+    s, session = desktop(True)
+    Search(session).rebuild()
+    search = s.search
+    cancelled = []
+    original = s.window.jobs.cancel
+    monkeypatch.setattr(s.window.jobs, "cancel", lambda ticket: cancelled.append(ticket) or original(ticket))
+    search.show()
+    first = search.ticket
+    search.edit.setText("对象")
+    assert first in cancelled and search.timer.isActive() and search.ticket is None
+    qtbot.waitUntil(lambda: not search.timer.isActive() and not search.ticket)
+    assert len(search.model.items) == 1
+    lookup(qtbot, search, "!!!")
+    search.update(JobUpdate(first, JobState.COMPLETED, Progress(), Search(session).query()))
+    assert not search.model.items
+    search.request()
+    last = search.ticket
+    s.navigate(Scope())
+    assert last in cancelled and not search.active()
+
+
+# 分页过程中内容版本变化时必须从新首屏开始。
+def test_global_cursor(desktop, qtbot):
+    s, session = desktop(True)
+    for i in range(30):
+        s.docs.create(f"文档 {i}")
+    search = s.search
+    search.show()
+    qtbot.waitUntil(lambda: search.ticket is None)
+    assert len(search.model.items) == 30 and search.model.cursor
+    s.docs.create("后来")
+    search.page.more.click()
+    qtbot.waitUntil(lambda: search.ticket is None)
+    assert len(search.model.items) == 30 and search.model.items[0].title == "后来"
+    search.page.more.click()
+    qtbot.waitUntil(lambda: search.ticket is None)
+    assert len(search.model.items) == 34 and not search.model.cursor

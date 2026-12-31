@@ -120,6 +120,8 @@ struct SearchHit : DocumentSummary {
     std::optional<double> relevance_score;
     // 以四列名分组的原文高亮范围。
     std::map<std::string, std::vector<MatchRange>> matches;
+    // 每个正文来源的首个命中窗口，值为原文字节起点与同快照 UTF-8 片段。
+    std::map<std::string, std::pair<int, std::string>> excerpts;
 };
 
 // 可跨线程传递的查询快照，独立于库会话。

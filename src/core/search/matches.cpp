@@ -95,6 +95,25 @@ struct Position {
     bool first;
 };
 
+// 截取每种来源的首个命中上下文，避开 UTF-8 续字节，限制跨语言传送的原文量。
+void excerpts(std::string_view text, SearchHit &output) {
+    for (const auto &range : output.matches.at("body")) {
+        const auto &name = range.source.value();
+        if (output.excerpts.count(name))
+            continue;
+        auto start = static_cast<std::size_t>(std::max(0, range.start - 54));
+        auto end = std::min(text.size(), static_cast<std::size_t>(range.start) + 180);
+        while (start > 0 && (text[start] & 0xc0) == 0x80)
+            --start;
+        while (end < text.size() && (text[end] & 0xc0) == 0x80)
+            ++end;
+        output.excerpts.emplace(name, std::make_pair(static_cast<int>(start),
+                                                     std::string(text.substr(start, end - start))));
+        if (output.excerpts.size() == 3)
+            break;
+    }
+}
+
 // SQLite 提供实际命中词位，再用同一分词器还原字节。增益按查询项去重。
 double evaluate(const Fts5ExtensionApi *api, Fts5Context *fts, Context &ctx, bool details) {
     const auto &phrases = ctx.expression.phrases;
@@ -159,8 +178,10 @@ double evaluate(const Fts5ExtensionApi *api, Fts5Context *fts, Context &ctx, boo
                     break;
             }
         }
-        if (details && col == 1)
+        if (details && col == 1) {
             sources(text, ctx.output.matches.at("body"));
+            excerpts(text, ctx.output);
+        }
     }
     return static_cast<double>(exact.size()) * 1e-6 + (together ? 2e-6 : 0.0);
 }

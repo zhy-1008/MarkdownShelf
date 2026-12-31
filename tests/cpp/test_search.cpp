@@ -31,6 +31,8 @@ TEST_F(ContentTest, MatchesAcrossFieldsAndRollsBackDeletion) {
     EXPECT_EQ("C++ / 内存", hit.category_path);
     EXPECT_EQ(0, hit.matches.at("category_path").front().start);
     EXPECT_EQ("inline_code", hit.matches.at("body").front().source);
+    EXPECT_EQ(0, hit.excerpts.at("inline_code").first);
+    EXPECT_EQ("📚 `allocator`", hit.excerpts.at("inline_code").second);
     EXPECT_GT(hit.relevance_score.value(), 0.0);
     inject(
         "CREATE TRIGGER fail BEFORE UPDATE ON library_meta BEGIN SELECT raise(ABORT,'fail'); END");

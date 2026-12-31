@@ -96,7 +96,11 @@ int collect_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *context
         out.space = true;
         return 0;
     }
+    // 解析器可能在中止请求后继续交付后续块；每次写入前独立守住码点与数组边界。
     for (MD_SIZE i = 0; i < size;) {
+        if (out.count >= 160) {
+            return 1;
+        }
         utf8proc_int32_t cp = 0;
         const auto length =
             utf8proc_iterate(reinterpret_cast<const utf8proc_uint8_t *>(text + i), size - i, &cp);
@@ -114,6 +118,9 @@ int collect_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *context
                 ++out.count;
             }
             out.space = false;
+            if (static_cast<std::size_t>(length) > out.data.size() - out.used) {
+                return -1;
+            }
             for (int j = 0; j < length; ++j) {
                 out.data[out.used++] = text[i + j];
             }
