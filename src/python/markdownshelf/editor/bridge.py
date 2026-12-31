@@ -91,6 +91,8 @@ class EditorBridge(QObject):
     markdown: str
     # 已接收的连续编辑序号，初始化和切换不递增。
     edit_seq: int
+    # 已由正式写入回执确认的最后序号，草稿和刷新均不改变此值。
+    saved_seq: int
     # 最新的刷新请求号，早期回包不能覆盖它。
     _request: int
     # 当前等待确认的请求号和编辑序号。
@@ -113,7 +115,7 @@ class EditorBridge(QObject):
     # 每个页面只载入一次给定初始缓冲，身份、版本和长度无效时拒绝构造。
     def __init__(self, parent: QObject, doc_uuid: UUID, generation: int, markdown: str,
                  logger: EventLogger | None = None, themes: ThemeManager | None = None, *,
-                 mode: str = "ir", selection=None, scroll: int = 0):
+                 mode: str = "ir", selection=None, scroll: int = 0, managed=False):
         super().__init__(parent)
         if (
             not isinstance(doc_uuid, UUID) or type(generation) is not int
@@ -127,10 +129,13 @@ class EditorBridge(QObject):
         self._identity = {
             "protocol_version": 1, "doc_uuid": str(doc_uuid), "editor_generation": generation,
         }
-        self._config = json.dumps({**self._identity, "language": web_language()})
+        language = web_language()
+        if managed:
+            language["session"] = self.tr("本地文档")
+        self._config = json.dumps({**self._identity, "language": language})
         self.ready = self._closed = False
         self.markdown = markdown
-        self.edit_seq = self._request = 0
+        self.edit_seq = self.saved_seq = self._request = 0
         self._pending = self.flushed = None
         self._theme = themes.current if themes else snapshot("light", 1)
         if themes:
@@ -144,10 +149,10 @@ class EditorBridge(QObject):
     def mode(self):
         return self.viewport["mode"]
 
-    # 保存功能接入前，仅真实正文变化令本内存会话变脏。
+    # 未收到最新序号的正式提交回执时始终显示未保存。
     @property
     def dirty(self):
-        return self.edit_seq > 0
+        return self.edit_seq > self.saved_seq
 
     # 只分发当前会话的固定身份和版本化本地语言资源。
     @Slot(result=str)

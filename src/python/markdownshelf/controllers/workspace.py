@@ -9,8 +9,9 @@ from _markdownshelf_core import LibraryError
 
 from ..editor.bridge import MAX_BODY, valid_view
 from ..editor.view import EditorView
-from ..ui.components.forms import confirm
-from ..ui.pages.workspace import WorkspacePage
+from ..app.config import configuration
+from ..ui.pages.workspace import WorkspacePage, ask_save
+from .saving import SaveSession
 
 
 # 一个页签的展示快照。主线程持有，恢复但尚未激活的页签没有渲染器。
@@ -22,6 +23,8 @@ class Tab:
     position: dict
     # 仅在按需加载成功后存在，实际生命周期由 Qt 页面栈管理。
     view: EditorView | None = None
+    # 首次装入正文后创建，与该编辑器同时释放。
+    save: SaveSession | None = None
 
 
 # 旧工作区仅可提供规范 UUID 和视口，不接受正文或任意构造参数。
@@ -70,6 +73,8 @@ class Workspace(QObject):
     waiting: bool
     # 已加载元数据对应的最后一次选择版本。
     epoch: int
+    # 是否在静默十秒或离开页面时提交正式正文。
+    autosave: bool
 
     # 注册窗口级页签键位和编辑页属性操作，启动后等首次导航查询交付。
     def __init__(self, shelf, themes):
@@ -80,6 +85,12 @@ class Workspace(QObject):
         self.intent = self.generation = self.metadata = 0
         self.restored = self.started = self.waiting = False
         self.epoch = -1
+        self.autosave = themes.autosave
+        self.page.autosave.setChecked(self.autosave)
+        self.page.autosave.clicked.connect(self.set_autosave)
+        themes.autosave_changed.connect(self._policy)
+        self.page.retry.clicked.connect(self.manual)
+        QShortcut("Ctrl+S", shelf.page, activated=self.manual)
         self.page.tabs.chosen.connect(self.open)
         self.page.tabs.closing.connect(self.remove)
         self.page.details.tag_activated.connect(shelf.tag)
@@ -163,8 +174,54 @@ class Workspace(QObject):
     def describe(self, key):
         tab = self.tabs.get(key)
         if tab:
-            self.page.tabs.describe(list(self.tabs).index(key), tab.item.title,
-                                    bool(tab.view and tab.view.bridge.dirty))
+            save = tab.save
+            dirty = bool(save and save.bridge.dirty)
+            failure = save.failure if save else ""
+            self.page.tabs.describe(list(self.tabs).index(key), tab.item.title, dirty, failure)
+            if self.current == key and save:
+                text = self.tr("未保存") if dirty else self.tr("已保存")
+                if save.writing is not None:
+                    text = self.tr("正在保存…")
+                self.page.status(failure or text, bool(failure))
+
+    # 按字段原子合并设置，失败时还原开关，避免界面显示与实际策略分离。
+    def set_autosave(self, enabled):
+        try:
+            if self.shelf.config:
+                configuration(self.shelf.config, autosave=enabled)
+        except OSError:
+            self.page.autosave.setChecked(self.autosave)
+            self.shelf.window.statusBar().showMessage(self.tr("无法修改自动保存设置，已保留原设置。"))
+            return
+        self.themes.autosave = enabled
+        self._policy(enabled)
+
+    # 本窗口与跨进程通知都只调整将来的自动任务，不打断已进入提交点的写入。
+    def _policy(self, enabled):
+        self.autosave = enabled
+        self.page.autosave.setChecked(enabled)
+        for tab in self.tabs.values():
+            if tab.save and tab.view.bridge.dirty:
+                if enabled:
+                    tab.save.timer.start()
+                else:
+                    tab.save.timer.stop()
+
+    # 只有真实写入才使书架摘要和游标失效；搜索按调度器通知独立刷新。
+    def saved(self, result):
+        self.epoch = max(self.epoch, result.content_epoch)
+        shelf = self.shelf
+        if shelf.page.pages.currentWidget() == shelf.page.inner:
+            shelf.initial = shelf.snapshot()
+            shelf._load()
+        self.refresh_items()
+
+    # Ctrl+S 和失败重试共享即时刷新，不依赖自动保存开关。
+    def manual(self):
+        if self.active() and self.current in self.tabs and not self.waiting:
+            save = self.tabs[self.current].save
+            if save and self.collect(save):
+                save.commit("manual")
 
     # 所有入口使用同一文档标识。先核对有效文档，再决定复用或新建。
     def open(self, key, failed=None):
@@ -180,7 +237,7 @@ class Workspace(QObject):
 
         # 只有当前意图可创建新页面，校验恢复的选区，越界时保留模式。
         def show(item):
-            if number != self.intent:
+            if number != self.intent or self.waiting:
                 return
             if existing and existing.view:
                 self.activate(key)
@@ -197,16 +254,15 @@ class Workspace(QObject):
             self.generation += 1
             try:
                 view = EditorView(self.page.views, item.body_md, doc_uuid=UUID(key), generation=self.generation,
-                                  logger=self.shelf.window.logger, themes=self.themes, **position)
+                                  logger=self.shelf.window.logger, themes=self.themes, managed=True, **position)
             except (OSError, RuntimeError, ValueError):
                 self.shelf.window.statusBar().showMessage(self.tr("编辑器未能载入，文档过大或本地资源不可用。"))
                 self.sync()
                 return
             self.page.views.addWidget(view)
-            self.tabs[key] = Tab(item, position, view)
+            self.tabs[key] = Tab(item, position, view, SaveSession(self, view.bridge, item))
             if not existing:
                 self.page.tabs.add(item)
-            view.bridge.edited.connect(lambda _: self.describe(key))
             self.display(key)
 
         # 搜索页面可按原请求号决定是否刷新无效目标。
@@ -229,6 +285,7 @@ class Workspace(QObject):
     def display(self, key):
         shelf, tab = self.shelf, self.tabs[key]
         self.current = key
+        self.describe(key)
         self.sync()
         self.page.views.setCurrentWidget(tab.view)
         shelf.page.pages.setCurrentWidget(self.page)
@@ -254,7 +311,16 @@ class Workspace(QObject):
             return False
         if not self.active() or self.current not in self.tabs:
             return True
-        bridge = self.tabs[self.current].view.bridge
+        save = self.tabs[self.current].save
+        if not self.collect(save):
+            return False
+        if save.bridge.dirty and self.autosave:
+            save.commit("auto")
+        return True
+
+    # 刷新只确认视图和缓冲，关页时尚未获得保存或放弃的决定。
+    def collect(self, save):
+        bridge = save.bridge
         if not bridge.loaded:
             return True
         self.waiting = True
@@ -274,6 +340,9 @@ class Workspace(QObject):
                 loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
                 timer.stop()
                 if bridge.flushed and bridge.flushed[:2] == (request, bridge.edit_seq):
+                    if save.failure and not bridge.dirty:
+                        save.failure = ""
+                        self.describe(save.key)
                     return True
                 if seq == bridge.edit_seq:
                     break
@@ -281,17 +350,44 @@ class Workspace(QObject):
             bridge.confirmed.disconnect(loop.quit)
             bridge.edited.disconnect(loop.quit)
             self.waiting = False
-        self.shelf.window.statusBar().showMessage(self.tr("无法确认编辑内容，已保留原页。请完成输入后重试。"))
+        save.failure = self.tr("无法确认编辑内容，已保留原页。请完成输入后重试。")
+        self.describe(save.key)
+        self.shelf.window.statusBar().showMessage(save.failure)
         return False
 
-    # 正式保存接入前，显式放弃是唯一允许释放脏页的路径，默认取消。
-    def discard(self, keys):
-        dirty = [self.tabs[k].item.title for k in keys if self.tabs[k].view and self.tabs[k].view.bridge.dirty]
-        if not dirty:
-            return True
-        message = self.tr("以下 {} 篇文档有未保存修改。当前版本仅保留内存中的编辑。放弃后无法恢复。").format(len(dirty))
-        return confirm(self.shelf.window, self.tr("放弃未保存的修改？"), message + "\n\n" + "、".join(dirty),
-                       self.tr("放弃修改"))
+    # 先收集输入再做统一决策，逐篇等待最终结果，有失败则整组留在窗口中。
+    def protect(self, keys):
+        if self.waiting:
+            return False
+        saves = [self.tabs[k].save for k in keys if self.tabs[k].save]
+        if self.current in keys and self.active() and not self.collect(self.tabs[self.current].save):
+            return False
+        self.waiting = True
+        try:
+            if not all(save.drain() for save in saves):
+                self.shelf.window.statusBar().showMessage(self.tr("仍在等待保存，已保留页面。"))
+                return False
+            dirty = [save for save in saves if save.bridge.dirty]
+            if not dirty:
+                return True
+            confirmed = [save.bridge.edit_seq for save in saves]
+            decision = ask_save(self.shelf.window, [self.tabs[s.key].item.title for s in dirty])
+            if confirmed != [save.bridge.edit_seq for save in saves]:
+                self.shelf.window.statusBar().showMessage(self.tr("编辑内容已经更新，请重新确认。"))
+                return False
+            if decision == "discard":
+                return True
+            if decision != "save":
+                return False
+            for save in dirty:
+                save.commit("close")
+            results = [save.drain() and not save.bridge.dirty for save in dirty]
+            if not all(results):
+                self.shelf.window.statusBar().showMessage(
+                    self.tr("已保存 {} / {} 篇，请查看未保存的标签页。").format(sum(results), len(results)))
+            return all(results)
+        finally:
+            self.waiting = False
 
     # 批量关闭先统一确认，再按逆序移除；当前项被关闭时优先选择右侧相邻项。
     def remove(self, keys):
@@ -299,9 +395,7 @@ class Workspace(QObject):
         if not keys or self.waiting:
             return
         visible = self.active()
-        if self.current in keys and not self.leave():
-            return
-        if not self.discard(keys):
+        if not self.protect(keys):
             return
         self.intent += 1
         previous = list(self.tabs)
@@ -328,7 +422,7 @@ class Workspace(QObject):
 
     # 关窗时先追平在途输入，再检查所有后台标签。
     def can_close(self):
-        return self.leave() and self.discard(list(self.tabs))
+        return self.protect(list(self.tabs))
 
     # 只持久化布局与身份；释放前关闭信道，拒收离开后的任何编辑回包。
     def shutdown(self):

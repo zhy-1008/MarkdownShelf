@@ -1,0 +1,123 @@
+from collections import deque
+from uuid import uuid4
+
+from PySide6.QtCore import QEventLoop, QObject, QTimer, Qt, Signal
+
+from _markdownshelf_core import EditToken
+
+from ..i18n import error_text
+
+
+# 每次打开单独分配一个写入会话，主线程管理计时及回执，工作线程只借用服务和值。
+class SaveSession(QObject):
+    # 仅在本篇已没有排队或在途的正式写入时触发。
+    settled = Signal()
+    # 此会话所属工作区，用于提交任务和更新标签。
+    workspace: object
+    # 关联的 Web 缓冲，关页前必须结清写入。
+    bridge: object
+    # 稳定的文档 UUID。
+    key: str
+    # 关闭重开同篇时更换，拒收旧回执。
+    identity: str
+    # 仅由数据库读取和成功确认推进的正式版本。
+    revision: int
+    # 从最近一次输入开始的正式防抖时钟。
+    timer: QTimer
+    # 当前已送入写队列的序号，空闲时为空。
+    writing: int | None
+    # 各个手动保存屏障以及最新的普通快照，元素为序号、正文和原因。
+    pending: deque
+    # 持续展示至重试成功的中文错误。
+    failure: str
+
+    # 新页从首次加载的版本开始，不使用后续属性查询里的版本覆盖它。
+    def __init__(self, workspace, bridge, item):
+        super().__init__(bridge)
+        self.workspace, self.bridge, self.key = workspace, bridge, item.uuid
+        self.revision, self.identity = item.revision, str(uuid4())
+        self.pending, self.writing, self.failure = deque(), None, ""
+        self.timer = QTimer(self, singleShot=True, interval=10_000)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self.automatic)
+        bridge.edited.connect(self.changed)
+
+    # 连续输入推迟正式写入；旧失败在新内容得到实际确认前仍然可见。
+    def changed(self, seq):
+        if self.workspace.autosave:
+            self.timer.start()
+        self.workspace.describe(self.key)
+
+    # 正在刷新或关闭时延后，不能让计时器抢走显式请求的刷新号。
+    def automatic(self):
+        if not self.workspace.autosave or not self.bridge.dirty:
+            return
+        if self.workspace.waiting:
+            self.timer.start()
+        elif self.workspace.collect(self):
+            self.commit("auto")
+
+    # 只接收已刷新的缓冲。相同序号复用，普通等待项可以由更新快照替代。
+    def commit(self, reason):
+        self.timer.stop()
+        seq = self.bridge.edit_seq
+        if not self.bridge.dirty or seq == self.writing:
+            return
+        if self.pending:
+            last, _, kind = self.pending[-1]
+            if last == seq and kind != "auto":
+                return
+            if kind == "auto":
+                self.pending.pop()
+        self.pending.append((seq, self.bridge.markdown, reason))
+        if self.writing is None:
+            self._next()
+
+    # 直到前一笔提交返回才绑定下一笔的预期版本，后台不读取任何 Qt 对象。
+    def _next(self):
+        seq, text, reason = self.pending.popleft()
+        shelf = self.workspace.shelf
+        docs, key, revision = shelf.docs, self.key, self.revision
+        token = EditToken(self.identity, seq)
+        self.writing = seq
+        self.workspace.describe(key)
+        shelf.submit(self.tr("保存文档"), lambda: docs.save(key, revision, text, reason, token),
+                     self._saved, write=True, failed=self._failed)
+
+    # 以文档、编辑会话、在途序号和预期版本共同验证，旧确认不能清掉后续输入。
+    def _saved(self, result):
+        if (result.uuid != self.key or result.edit_token.edit_session_id != self.identity
+                or result.edit_token.edit_seq != self.writing or result.revision != self.revision + 1):
+            self._failed(None)
+            return
+        self.revision = result.revision
+        self.bridge.saved_seq = self.writing
+        self.writing, self.failure = None, ""
+        self.workspace.saved(result)
+        if self.pending:
+            self._next()
+        else:
+            self.workspace.describe(self.key)
+            self.settled.emit()
+
+    # 错误时不盲目覆盖或重放；保留当前内存原文并允许用最新内容重试。
+    def _failed(self, error):
+        self.pending.clear()
+        self.writing = None
+        reason = error_text(error.code) if error else self.tr("写入取消或队列已满")
+        self.failure = self.tr("保存失败，{}。编辑内容已保留。").format(reason)
+        self.workspace.describe(self.key)
+        self.settled.emit()
+
+    # 显式关页屏障只泵送非输入事件。超时保留页面与在途任务，继续接收最终结果。
+    def drain(self):
+        if self.writing is not None:
+            loop = QEventLoop()
+            timer = QTimer(singleShot=True, interval=10_000)
+            timer.timeout.connect(loop.quit)
+            self.settled.connect(loop.quit)
+            timer.start()
+            loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+            timer.stop()
+            self.settled.disconnect(loop.quit)
+        return self.writing is None

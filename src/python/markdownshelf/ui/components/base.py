@@ -130,6 +130,8 @@ class Dialog(QDialog):
     body: QVBoxLayout
     # 可根据表单有效性启用的默认动作。
     confirm: Button
+    # 可插入放弃等次要操作的按钮行。
+    actions: QHBoxLayout
 
     # 创建统一标题、取消和确认按钮，危险操作默认聚焦取消。
     def __init__(self, parent, title: str, action: str, *, danger=False):
@@ -145,6 +147,7 @@ class Dialog(QDialog):
         self.body.setSpacing(M["gap"])
         layout.addLayout(self.body)
         buttons = bar(title)
+        self.actions = buttons.layout()
         buttons.layout().addStretch()
         cancel = Button(self.tr("取消"))
         cancel.clicked.connect(self.reject)

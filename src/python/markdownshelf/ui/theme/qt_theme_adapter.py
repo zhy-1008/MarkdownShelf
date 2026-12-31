@@ -46,6 +46,8 @@ class QtThemeAdapter:
             QLabel[role="subtitle"] {{ font-size:{body}px; font-weight:{weight}; }}
             QLabel[role="muted"], QStatusBar {{ font-size:{small}px; color:{muted}; }}
             QLabel[role="error"], QPushButton[kind="danger"] {{ color:{error}; }}
+            QFrame[panel="failure"], QPushButton[kind="discard"] {{ background:{errorSurface}; color:{error}; }}
+            QPushButton[kind="discard"] {{ border-color:{errorSurface}; }}
             QToolTip {{ background:{surface}; border:1px solid {line}; padding:{xs}px; }}
             QPushButton, QLineEdit, QComboBox, QToolButton {{
                 background:{background}; border:{border}px solid {line}; border-radius:{radius}px;

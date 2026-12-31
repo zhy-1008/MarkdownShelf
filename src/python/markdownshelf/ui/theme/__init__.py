@@ -14,6 +14,10 @@ class ThemeManager(QObject):
     theme_changed = Signal(object)
     # 配置读写失败时通知宿主显示本地提示。
     warning = Signal()
+    # 同一份全局配置中的保存策略随跨窗口变更一起发布。
+    autosave_changed = Signal(bool)
+    # 最近一次读取的正式自动保存开关。
+    autosave = True
     # 当前完整主题，首次读取失败时为本地浅色。
     current: Snapshot
     # 便携或安装配置路径；不可用时只在内存切换。
@@ -62,7 +66,12 @@ class ThemeManager(QObject):
     # 短时竞争稍后重试，坏配置不在现场覆盖，按完整默认值回退。
     def reload(self) -> None:
         try:
-            name = configuration(self.file).get("theme", "light") if self.file else "light"
+            data = configuration(self.file) if self.file else {}
+            name = data.get("theme", "light")
+            enabled = data.get("autosave") is not False
+            if self.autosave != enabled:
+                self.autosave = enabled
+                self.autosave_changed.emit(enabled)
         except TimeoutError:
             self._delay.start()
             if hasattr(self, "current"):

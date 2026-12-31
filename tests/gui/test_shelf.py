@@ -31,7 +31,7 @@ def desktop(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     root = Library.create(tmp_path, "技术笔记库").root
     windows = []
-    monkeypatch.setattr("markdownshelf.controllers.workspace.confirm", lambda *args: True)
+    monkeypatch.setattr("markdownshelf.controllers.workspace.ask_save", lambda *args: "discard")
 
     # 可在同一用例里重开库，所有窗口拥有各自的状态、队列和配置订阅。
     def open_shelf(seed=False):
@@ -421,6 +421,7 @@ def script(qtbot, view, expression):
 def test_workspace_dirty(desktop, qtbot, monkeypatch):
     s, session = desktop(True)
     ws = s.workspace
+    ws.set_autosave(False)
     doc = next(item for item in s.model.items if item.tags)
     other = s.docs.create(doc.title)
     view = editor(qtbot, s, doc.uuid)
@@ -448,7 +449,7 @@ def test_workspace_dirty(desktop, qtbot, monkeypatch):
     assert view.bridge.markdown == "只在内存📚" and s.docs.get(doc.uuid).body_md == "**分配内存**"
     assert ws.page.tabs.count() == 2
     with monkeypatch.context() as patch:
-        patch.setattr("markdownshelf.controllers.workspace.confirm", lambda *args: False)
+        patch.setattr("markdownshelf.controllers.workspace.ask_save", lambda *args: "cancel")
         ws.remove(list(ws.tabs))
         assert len(ws.tabs) == 2 and not s.window.close()
     ws.remove([doc.uuid])

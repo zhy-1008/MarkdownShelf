@@ -73,7 +73,7 @@ def measure_editor(qtbot, shelf):
 # 只在隔离临时库自动丢弃合成输入，索引建立和夹具写入均在计时之外。
 def test_workspace_baseline(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    monkeypatch.setattr("markdownshelf.controllers.workspace.confirm", lambda *args: True)
+    monkeypatch.setattr("markdownshelf.controllers.workspace.ask_save", lambda *args: "discard")
     root = fixture(tmp_path)
     session = core.Library.open(root, core.LibraryLease.acquire(root))
     window = create_window(tmp_path / "app.exe", new_operation_id())

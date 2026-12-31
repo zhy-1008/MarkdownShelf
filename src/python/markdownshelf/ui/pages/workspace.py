@@ -1,9 +1,29 @@
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QSplitter, QStackedWidget, QTabBar
+from PySide6.QtWidgets import QSplitter, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
-from ..components.base import Button, menu
+from ..components.base import Button, Dialog, bar, label, menu
 from ..theme.tokens import METRICS as M
 from .shelf import Details
+
+
+# 一次列明全部受影响文档，窗口关闭、Esc 和取消均不释放编辑器。
+def ask_save(parent, titles):
+    dialog = Dialog(parent, parent.tr("要保存对文档的修改吗？"), parent.tr("保存"))
+    dialog.setMinimumWidth(M["cardWidth"] + M["gutter"] * 3)
+    message = label(parent.tr("《{}》尚未保存。").format("》《".join(titles)))
+    message.setWordWrap(True)
+    dialog.body.addWidget(message)
+    dialog.body.addWidget(label(parent.tr("放弃后将丢失这次编辑。"), "muted"))
+    discard = Button(parent.tr("放弃"), "discard")
+    discard.clicked.connect(lambda: dialog.done(2))
+    dialog.actions.insertWidget(0, discard)
+    for i in range(dialog.actions.count()):
+        button = dialog.actions.itemAt(i).widget()
+        if button:
+            button.setMinimumWidth(M["gutter"] * 2)
+    result = dialog.exec()
+    dialog.deleteLater()
+    return {1: "save", 2: "discard"}.get(result, "cancel")
 
 
 # 标签栏只保存文档标识，关闭、激活和批量关闭意图均按 UUID 发给所属控制器。
@@ -50,9 +70,12 @@ class DocumentTabs(QTabBar):
         self.show()
 
     # 脏标记放到标题前端，省略长标题时仍能看见，并提供完整朗读文案。
-    def describe(self, index, title, dirty):
-        self.setTabText(index, ("●  " if dirty else "") + title.replace("&", "&&"))
+    def describe(self, index, title, dirty, failure=""):
+        marker = "⚠  " if failure else "●  " if dirty else ""
+        self.setTabText(index, marker + title.replace("&", "&&"))
         accessible = title + (self.tr("，未保存") if dirty else "")
+        if failure:
+            accessible += "，" + failure
         self.setAccessibleTabName(index, accessible)
         self.setTabToolTip(index, accessible)
 
@@ -81,6 +104,14 @@ class WorkspacePage(QSplitter):
     details: Details
     # 位于全局工具栏下的文档页签。
     tabs: DocumentTabs
+    # 当前文档状态行，失败时使用天蓝书架的错误底色。
+    strip: object
+    # 由当前页写入结果驱动的可访问文本。
+    state: object
+    # 重试当前篇的失败写入。
+    retry: Button
+    # 跨窗口共享的正式自动保存开关。
+    autosave: Button
 
     # 使用天蓝书架的共享标签栏，为书架和搜索保留固定入口。
     def __init__(self, shell):
@@ -88,7 +119,25 @@ class WorkspacePage(QSplitter):
         self.setHandleWidth(M["border"])
         self.setChildrenCollapsible(False)
         self.views, self.details = QStackedWidget(), Details(editing=True)
-        self.addWidget(self.views)
+        center = QWidget()
+        layout = QVBoxLayout(center)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.views, 1)
+        self.strip = bar(self.tr("保存状态"))
+        row = self.strip.layout()
+        row.setContentsMargins(M["pad"], 0, M["sm"], 0)
+        self.state = label("", "muted")
+        self.state.setWordWrap(True)
+        row.addWidget(self.state)
+        self.retry = Button(self.tr("重试"), "danger")
+        row.addWidget(self.retry)
+        row.addStretch()
+        self.autosave = Button(self.tr("自动保存"), "chip")
+        self.autosave.setCheckable(True)
+        row.addWidget(self.autosave)
+        layout.addWidget(self.strip)
+        self.addWidget(center)
         self.addWidget(self.details)
         self.setStretchFactor(0, 1)
         self.setSizes([M["cardWidth"] * 2, M["rightWidth"]])
@@ -102,3 +151,15 @@ class WorkspacePage(QSplitter):
         row.insertWidget(3, new)
         shell.editor_page, shell.editor_details = self, self.details
         shell.pages.addWidget(self)
+
+    # 仅更新当前页显示，不用全局任务的临时状态推断是否已经落盘。
+    def status(self, text, failed):
+        self.state.setText(text)
+        self.retry.setVisible(failed)
+        for widget, key, value in ((self.strip, "panel", "failure" if failed else "normal"),
+                                   (self.state, "role", "error" if failed else "muted")):
+            if widget.property(key) != value:
+                widget.setProperty(key, value)
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+                widget.update()

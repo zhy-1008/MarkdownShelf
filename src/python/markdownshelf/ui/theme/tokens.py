@@ -15,6 +15,7 @@ COLORS = MappingProxyType({
     "selected": ("#C5E9FB", "#163F5B"),
     "focus": ("#1275AB", "#ACDEFF"),
     "error": ("#AF352F", "#FFABA4"),
+    "errorSurface": ("#FCECE9", "#412B32"),
     "success": ("#19705A", "#84DBC4"),
     "link": ("#086A9E", "#87CEEB"),
     "line": ("#D2E5F3", "#304C66"),
