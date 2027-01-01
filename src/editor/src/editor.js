@@ -87,6 +87,7 @@ async function start(bridge, config) {
     function publish(text) {
         session.markdown = text;
         session.edit_seq++;
+        outline.schedule();
         toolbar.get("undo").disabled = !undo.length;
         toolbar.get("redo").disabled = !redo.length;
         const seq = session.edit_seq;
@@ -104,12 +105,14 @@ async function start(bridge, config) {
     irPane.setAttribute("aria-label", language.ir);
 
     const pre = irPane.querySelector(".vditor-ir pre");
-    const reader = irPane.querySelector(".vditor-ir");
+    // 锁定版 Vditor 实际滚动的是可编辑的 pre，外层容器只负责布局。
+    const reader = pre;
     const gutter = document.createElement("div");
     gutter.id = "numbers";
     gutter.setAttribute("aria-hidden", "true");
     sourcePane.append(gutter);
     const codeBlocks = codePresentation({reader, pre, sourcePane, area, gutter, send, notice});
+    const outline = documentOutline({reader, pre, area, sourcePane, session, send});
 
     // 只渲染当前可见的行号，滚动不重建整篇源码。
     function numbers() {
@@ -205,7 +208,6 @@ async function start(bridge, config) {
         plain.setAttribute("aria-pressed", String(useSource));
         if (useSource) countLines();
         codeBlocks.render();
-        restorePosition(useSource ? "source" : "ir");
         notice.textContent = fallback ? language.fallback : (language.session === "本地文档" ? "" : language.session);
     }
 
@@ -214,7 +216,11 @@ async function start(bridge, config) {
         displaying = true;
         try {
             display(useSource);
-            send("viewport", remember());
+            // 先为末节创建可滚动空间，再恢复视口，最后发布对应模式的大纲。
+            outline.refresh(mode => {
+                restorePosition(mode);
+                send("viewport", remember());
+            });
         } finally {
             displaying = false;
         }
@@ -329,6 +335,8 @@ async function start(bridge, config) {
                 session.loaded = true;
                 rendered.disabled = plain.disabled = false;
                 send("diagnostic", {code: "EditorReady"});
+                // 首次主题确认表示正文已按指定样式完成布局，保持桌面启动探测的就绪语义。
+                if (session.theme) send("theme_applied", {generation: session.theme});
                 break;
             case "flush":
                 session.request = command.request_id;
@@ -336,6 +344,12 @@ async function start(bridge, config) {
                     send("viewport", remember());
                     send("flush_result", {request_id: command.request_id,
                         markdown: session.markdown, position: position()});
+                }
+                break;
+            case "goto_heading":
+                if (!composing && capture() && command.edit_seq === session.edit_seq) {
+                    outline.go(command.heading_id, command.offset);
+                    send("viewport", remember());
                 }
                 break;
             case "select_source":
@@ -352,7 +366,7 @@ async function start(bridge, config) {
                     editor.setTheme(theme_id === "dark" ? "dark" : "classic", theme_id);
                 }
                 session.theme = generation;
-                send("theme_applied", {generation});
+                if (session.loaded) send("theme_applied", {generation});
                 break;
             }
         }

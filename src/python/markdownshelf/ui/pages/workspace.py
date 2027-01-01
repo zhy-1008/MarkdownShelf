@@ -2,6 +2,7 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QSplitter, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
 from ..components.base import Button, Dialog, bar, label, menu
+from ..components.outline import Outline
 from ..theme.tokens import METRICS as M
 from .shelf import Details
 
@@ -102,6 +103,10 @@ class WorkspacePage(QSplitter):
     views: QStackedWidget
     # 当前篇的属性、标签导航与收藏。
     details: Details
+    # 大纲和属性共用的独立右侧栏。
+    sidebar: QStackedWidget
+    # 当前篇的标题树与阅读位置。
+    outline: Outline
     # 位于全局工具栏下的文档页签。
     tabs: DocumentTabs
     # 当前文档状态行，失败时使用天蓝书架的错误底色。
@@ -138,18 +143,21 @@ class WorkspacePage(QSplitter):
         row.addWidget(self.autosave)
         layout.addWidget(self.strip)
         self.addWidget(center)
-        self.addWidget(self.details)
+        self.sidebar, self.outline = QStackedWidget(), Outline()
+        self.sidebar.addWidget(self.outline)
+        self.sidebar.addWidget(self.details)
+        self.addWidget(self.sidebar)
         self.setStretchFactor(0, 1)
-        self.setSizes([M["cardWidth"] * 2, M["rightWidth"]])
-        self.details.hide()
-        self.details.dismissed.connect(self.details.hide)
+        self.setSizes([M["cardWidth"] * 2, M["leftWidth"]])
+        self.outline.properties.connect(lambda: self.sidebar.setCurrentWidget(self.details))
+        self.details.dismissed.connect(lambda: self.sidebar.setCurrentWidget(self.outline))
         self.tabs = DocumentTabs()
         row = shell.tabs.layout()
         row.insertWidget(2, self.tabs)
         new = Button(self.tr("新建文档"), "flat", "plus", compact=True)
         new.clicked.connect(shell.create_requested)
         row.insertWidget(3, new)
-        shell.editor_page, shell.editor_details = self, self.details
+        shell.editor_page, shell.editor_details = self, self.sidebar
         shell.pages.addWidget(self)
 
     # 仅更新当前页显示，不用全局任务的临时状态推断是否已经落盘。

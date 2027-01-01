@@ -6,6 +6,17 @@
   },
   "viewport": {"mode": "source", "selection": [2, 4], "scroll": 0},
   "body_limit": 1048576,
+  "outline_text": "# 📚\n\n### 同名\n\n### 同名\n",
+  "outline": {
+    "kind": "outline_sync", "edit_seq": 1, "mode": "ir", "truncated": false,
+    "headings": [
+      {"level": 1, "title": "📚", "offset": 0},
+      {"level": 3, "title": "同名", "offset": 6},
+      {"level": 3, "title": "同名", "offset": 14}
+    ],
+    "current_heading_id": 2
+  },
+  "goto_heading": {"kind":"goto_heading","edit_seq":1,"heading_id":2,"offset":14},
   "copy_code": {"kind":"copy_code","edit_seq":1,"text":"📚模板"},
   "markdown": "笔记📚模板",
   "utf8_range": [6, 10],

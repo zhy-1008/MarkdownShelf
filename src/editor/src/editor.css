@@ -126,6 +126,10 @@ section.vditor { border: none; }
   display: block; color: var(--text) !important; margin: 0; padding: 0; font: inherit;
   border: 0; white-space: pre; word-break: normal; overflow-wrap: normal; overflow: visible;
 }
+#ir .vditor-ir { position: relative; }
+#ir .vditor-ir > pre, #source textarea, #ir .vditor-ir__marker--pre {
+  scrollbar-color: var(--line) transparent; scrollbar-width: thin;
+}
 .code-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
 .code-bar {
   position: absolute; display: flex; align-items: center; box-sizing: border-box;
@@ -137,6 +141,11 @@ section.vditor { border: none; }
 .code-bar button:hover { color: var(--link); background: var(--selected); }
 .code-bar button[aria-pressed="true"] { background: transparent; }
 .code-bar .copy-code { border-left: 1px solid var(--line); border-radius: 0; }
+
+/* 为末节跳转保留阅读空间，源码副本与输入控件使用完全相同的滚动范围。 */
+#ir .vditor-ir .vditor-reset.has-headings, #source.has-headings textarea.vditor-sv,
+#source.has-headings pre.source-colors { padding-bottom: max(2rem, calc(100vh - 6rem)) !important; }
+#ir .vditor-ir .vditor-reset.has-headings > :first-child { margin-top: 0; }
 .code-numbers {
   position: absolute; top: calc(100% + .75rem + 2px); left: .2rem; width: 2.3rem; text-align: right;
   white-space: pre; color: var(--muted); font: var(--nav)/var(--lineHeight) Consolas, monospace;

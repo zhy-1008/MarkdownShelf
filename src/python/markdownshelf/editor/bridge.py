@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from ..i18n import web_language
 from uuid import UUID
 
@@ -69,6 +70,38 @@ def valid_view(value, text):
                                  and 0 <= selection[0] <= selection[1] < 2**31)
 
 
+# 每个标题保存源码锚点，同名条目通过元组下标和偏移共同区分。
+@dataclass(frozen=True)
+class Heading:
+    # 实际标题深度，取值 1 至 6。
+    level: int
+    # 仅供显示的纯文本，不用于查找或跳转。
+    title: str
+    # 标题所在行起点，单位为 UTF-16 代码单元。
+    offset: int
+
+
+# 先验证数量、文本、层级和每个行首锚点，任何异常都拒收整组。
+def decode_headings(rows, text):
+    if not isinstance(rows, list) or len(rows) > 4096:
+        raise ValueError("outline.limit")
+    data = text.encode("utf-16-le")
+    result = []
+    last = -1
+    for row in rows:
+        if not isinstance(row, dict) or row.keys() != {"level", "title", "offset"}:
+            raise ValueError("outline.fields")
+        level, title, offset = row["level"], row["title"], row["offset"]
+        if (type(level) is not int or not 1 <= level <= 6 or not isinstance(title, str)
+                or not title.strip() or len(title) > 512 or len(title.encode()) > 2048
+                or type(offset) is not int or not last < offset < len(data) // 2
+                or (offset and data[2 * offset - 2:2 * offset] != b"\n\x00")):
+            raise ValueError("outline.invalid")
+        result.append(Heading(level, title, offset))
+        last = offset
+    return tuple(result)
+
+
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
     # 正文确认后通知窗口刷新当前页签的脏标记。
@@ -77,6 +110,16 @@ class EditorBridge(QObject):
     confirmed = Signal(int)
     # 仅允许复制当前已确认缓冲内的纯文本，页面没有剪贴板读取权限。
     copy_requested = Signal(str)
+    # 新标题集或当前阅读章节已确认。
+    outline_changed = Signal()
+    # 最近一次完整大纲的不可变快照。
+    headings: tuple[Heading, ...] = ()
+    # 最近一次完整大纲匹配的编辑序号。
+    outline_seq = -1
+    # 当前阅读线之前最近的标题序号，首节上方为空。
+    current_heading: int | None = None
+    # 标题数量超过本轮导航上限时提示。
+    outline_truncated = False
     # 已校验的当前模式、滚动位置和可空的 UTF-16 选区。
     viewport: dict
     # 已载入可见编辑区后才允许工作区切换。
@@ -181,6 +224,14 @@ class EditorBridge(QObject):
         self._send("flush", request_id=self._request)
         return self._request
 
+    # 仅向当前缓冲发送精确序号和源码锚点，防抖中的旧列表不允许跳转。
+    def goto_heading(self, index):
+        if (self._closed or not self.loaded or self.edit_seq != self.outline_seq
+                or type(index) is not int or not 0 <= index < len(self.headings)):
+            return False
+        self._send("goto_heading", heading_id=index, offset=self.headings[index].offset)
+        return True
+
     # 精确选中源码中的字节区间，实际选区由下一次刷新确认。
     def select_source(self, start: int, end: int) -> None:
         self._require_ready()
@@ -226,8 +277,9 @@ class EditorBridge(QObject):
             return False
         if kind == "ready" and not event and not self.ready:
             self.ready = True
-            self._send("load", markdown=self.markdown, viewport=self.viewport)
+            # 阅读位置是排版后的像素值，必须先下发实际字号、行高再进行首次布局。
             self.apply_theme(self._theme)
+            self._send("load", markdown=self.markdown, viewport=self.viewport)
             return True
         if not self.ready:
             return False
@@ -239,6 +291,21 @@ class EditorBridge(QObject):
         if kind == "viewport" and valid_view(event, self.markdown):
             self.viewport = event
             self.loaded = True
+            return True
+        if kind == "outline_sync" and event.keys() == {"mode", "headings", "current_heading_id", "truncated"}:
+            if not self.loaded or event["mode"] != self.mode or type(event["truncated"]) is not bool:
+                return False
+            rows, current = event["headings"], event["current_heading_id"]
+            if rows is None and (seq != self.outline_seq or event["truncated"] != self.outline_truncated):
+                return False
+            headings = self.headings if rows is None else decode_headings(rows, self.markdown)
+            if current is not None and (type(current) is not int or not 0 <= current < len(headings)):
+                return False
+            if event["truncated"] and len(headings) != 4096:
+                return False
+            self.headings, self.current_heading = headings, current
+            self.outline_seq, self.outline_truncated = seq, event["truncated"]
+            self.outline_changed.emit()
             return True
         if kind == "copy_code" and event.keys() == {"text"}:
             text = event["text"]

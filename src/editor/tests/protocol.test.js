@@ -60,6 +60,9 @@ test("只应用新主题", () => {
     const {tokens} = theme;
     const command = {...sample.identity, edit_seq: 1, kind: "set_theme", theme};
     assert.ok(accepts(command, session));
+    const initial = {...session, loaded: false, edit_seq: 0, theme: 0};
+    assert.ok(accepts({...command, edit_seq: 0}, initial));
+    assert.equal(accepts({...request, edit_seq: 0}, initial), false);
     for (const change of [{generation: 1}, {schema_version: 1}, {tokens: null}, {tokens: {...tokens, nav: -1}}, {tokens: {...tokens, text: "url(x)"}}]) {
         assert.equal(accepts({...command, theme: {...theme, ...change}}, session), false);
     }

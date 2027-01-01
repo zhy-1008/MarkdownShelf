@@ -61,11 +61,17 @@ function accepts(command, session) {
             && (exact(command, [...common, "markdown"]) || (exact(command, [...common, "markdown", "viewport"])
                 && validViewport(command.viewport, command.markdown)));
     }
-    if (!session.loaded) return false;
+    // 初始字号和行高必须在载入正文、恢复滚动之前就绪。
+    if (!session.loaded && command.kind !== "set_theme") return false;
     switch (command.kind) {
         case "flush":
             return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
                 && command.request_id > session.request;
+        case "goto_heading":
+            return exact(command, [...common, "heading_id", "offset"])
+                && Number.isSafeInteger(command.heading_id) && command.heading_id >= 0
+                && Number.isSafeInteger(command.offset) && command.offset >= 0
+                && session.headings?.[command.heading_id]?.offset === command.offset;
         case "select_source":
             return exact(command, [...common, "position"]) && command.position !== null
                 && validPosition(session.markdown, command.position);

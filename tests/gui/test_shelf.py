@@ -441,7 +441,7 @@ def test_workspace_dirty(desktop, qtbot, monkeypatch):
     ws.cycle(-1)
     settle(qtbot, s)
     assert ws.current == doc.uuid and ws.tabs[doc.uuid].view == view
-    s.page.switches[1].click()
+    ws.page.outline.more.click()
     ws.page.details.findChild(TagLink).click()
     settle(qtbot, s)
     assert s.scope.tags == (doc.tags[0].uuid,) and not ws.active()
@@ -473,7 +473,7 @@ def test_workspace_reopen(desktop, qtbot):
         const area = document.querySelector("#source textarea");
         area.setSelectionRange(2,4); area.scrollTop=300;
     """)
-    s.page.switches[1].click()
+    s.workspace.page.outline.more.click()
     assert s.window.close()
     raw = s.settings.get_workspace_state()
     assert "笔记" not in raw and json.loads(raw)["active"] == key

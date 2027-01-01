@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from PySide6.QtCore import QEventLoop, QObject, QSignalBlocker, QTimer
@@ -11,6 +11,7 @@ from ..editor.bridge import MAX_BODY, valid_view
 from ..editor.view import EditorView
 from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
+from ..ui.theme.tokens import METRICS as M
 from .saving import SaveSession
 from .recovery import Recovery
 
@@ -26,6 +27,8 @@ class Tab:
     view: EditorView | None = None
     # 首次装入正文后创建，与该编辑器同时释放。
     save: SaveSession | None = None
+    # 按此文档的标题序号记录折叠分支，独立于其他标签页。
+    collapsed: set[int] = field(default_factory=set)
 
 
 # 旧工作区仅可提供规范 UUID 和视口，不接受正文或任意构造参数。
@@ -43,9 +46,15 @@ def decode_workspace(raw):
                 continue
         except ValueError:
             continue
-        tabs.setdefault(key, row.get("viewport"))
+        folded = row.get("collapsed", [])
+        collapsed = {i for i in folded if type(i) is int and 0 <= i < 4096} if isinstance(folded, list) else set()
+        tabs.setdefault(key, (row.get("viewport"), collapsed))
     active = data.get("active")
-    return tabs, active if isinstance(active, str) else None, data.get("details") is True
+    width = data.get("right_width")
+    if type(width) is not int or not M["leftWidth"] <= width <= 600:
+        width = M["leftWidth"]
+    side = (data.get("details") is True, data.get("right_visible") is not False, width)
+    return tabs, active if isinstance(active, str) else None, side
 
 
 # 单库工作区管理标签、延迟载入和正常关闭；编辑区在真正关闭前始终保留。
@@ -80,6 +89,8 @@ class Workspace(QObject):
     recovery: Recovery
     # 启动草稿查询期间只保留最后一次打开意图。
     deferred = None
+    # 隐藏编辑右栏时保留的最后有效宽度，单位为逻辑像素。
+    side_width = M["leftWidth"]
 
     # 注册窗口级页签键位和编辑页属性操作，启动后等首次导航查询交付。
     def __init__(self, shelf, themes):
@@ -97,6 +108,8 @@ class Workspace(QObject):
         themes.autosave_changed.connect(self._policy)
         self.page.retry.clicked.connect(lambda: self.manual(retry=True))
         QShortcut("Ctrl+S", shelf.page, activated=self.manual)
+        self.page.outline.jump.connect(self.jump)
+        self.page.splitterMoved.connect(self._width)
         self.page.tabs.chosen.connect(self.open)
         self.page.tabs.closing.connect(self.remove)
         self.page.details.tag_activated.connect(shelf.tag)
@@ -128,7 +141,7 @@ class Workspace(QObject):
             try:
                 positions, active, details = decode_workspace(settings.get_workspace_state())
             except (ValueError, LibraryError, RecursionError):
-                positions, active, details = {}, None, False
+                positions, active, details = decode_workspace("{}")
             return docs.summaries(list(positions)), positions, active, details, drafts
 
         # 恢复结果不抢占已经发生的用户导航。
@@ -144,15 +157,19 @@ class Workspace(QObject):
             self.restored = True
             for item in items:
                 if item.uuid not in self.tabs:
-                    self.tabs[item.uuid] = Tab(item, positions[item.uuid])
+                    position, collapsed = positions[item.uuid]
+                    self.tabs[item.uuid] = Tab(item, position, collapsed=collapsed)
                     self.page.tabs.add(item)
+            properties, visible, self.side_width = details
+            self.page.sidebar.setCurrentWidget(self.page.details if properties else self.page.outline)
+            self.page.setSizes([M["cardWidth"] * 2, self.side_width])
+            self.page.sidebar.setVisible(visible)
             if self.deferred:
                 request, self.deferred = self.deferred, None
                 self.open(*request)
                 return
             if number != self.intent:
                 return
-            self.page.details.setVisible(details)
             if self.recovery.target:
                 self.open(self.recovery.target)
             elif (active and active not in self.recovery.pending and self.tabs
@@ -165,6 +182,27 @@ class Workspace(QObject):
             shelf.window.statusBar().showMessage(self.tr("未能检查草稿，请重新打开文档。"))
 
         shelf.submit(self.tr("恢复编辑工作区"), read, apply, failed=failed)
+
+    # 保留分隔器最后的有效右栏宽度，书架属性栏单独保存。
+    def _width(self):
+        if self.page.sidebar.isVisible():
+            self.side_width = min(600, max(M["leftWidth"], self.page.sidebar.width()))
+
+    # 只有原视图仍是当前文档时才将大纲投递到可见树。
+    def outline(self, key, view):
+        tab = self.tabs.get(key)
+        if tab and tab.view is view and self.current == key and self.active():
+            self.page.outline.sync(key, view.bridge, tab.collapsed)
+
+    # 过期树不发送跳转命令，待防抖后的新目录就绪再操作。
+    def jump(self, index):
+        if not self.active() or self.current not in self.tabs:
+            return
+        view = self.tabs[self.current].view
+        if view.bridge.goto_heading(index):
+            view.setFocus()
+        else:
+            self.shelf.window.statusBar().showMessage(self.tr("大纲正在更新，请稍后重试。"))
 
     # 只更新标题、标签、收藏和分类，永远不把磁盘正文写回已有缓冲。
     def refresh_items(self):
@@ -300,7 +338,9 @@ class Workspace(QObject):
                 self.sync()
                 return
             self.page.views.addWidget(view)
-            self.tabs[key] = Tab(item, position, view, SaveSession(self, view.bridge, item))
+            self.tabs[key] = Tab(item, position, view, SaveSession(self, view.bridge, item),
+                                 existing.collapsed if existing else set())
+            view.bridge.outline_changed.connect(lambda: self.outline(key, view))
             if not existing:
                 self.page.tabs.add(item)
             self.display(key)
@@ -329,6 +369,7 @@ class Workspace(QObject):
         self.sync()
         self.page.views.setCurrentWidget(tab.view)
         shelf.page.pages.setCurrentWidget(self.page)
+        self.outline(key, tab.view)
         shelf.page.switches[1].setEnabled(True)
         self.page.details.show_item(tab.item)
         shelf.page.nav.select(shelf.scope)
@@ -494,11 +535,12 @@ class Workspace(QObject):
             if tab.view:
                 position = tab.view.bridge.viewport
                 tab.view.shutdown()
-            states.append(dict(uuid=key, viewport=position))
+            states.append(dict(uuid=key, viewport=position, collapsed=sorted(tab.collapsed)))
         self.shelf.window.close_guard = None
         if self.restored:
             data = dict(version=1, tabs=states, active=self.current if self.active() else None,
-                        details=not self.page.details.isHidden())
+                        details=self.page.sidebar.currentWidget() == self.page.details,
+                        right_visible=not self.page.sidebar.isHidden(), right_width=self.side_width)
             try:
                 self.shelf.settings.set_workspace_state(json.dumps(data))
             except LibraryError:

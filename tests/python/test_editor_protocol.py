@@ -105,6 +105,32 @@ def test_flush_and_close(bridge):
     assert not bridge.post(encode(kind="changed", edit_seq=3, markdown="迟到", position=None))
 
 
+# 标题按 UTF-16 行首递增，未知或过期的跳转及单独阅读位置更新不得污染快照。
+def test_outline_guard(bridge):
+    commands = []
+    bridge.command.connect(commands.append)
+    assert bridge.post(encode(kind="ready"))
+    change = dict(kind="changed", edit_seq=1, markdown=SAMPLE["outline_text"], position=None)
+    assert bridge.post(encode(**change))
+    assert bridge.post(encode(kind="viewport", mode="ir", scroll=0, selection=None, edit_seq=1))
+    outline = SAMPLE["outline"]
+    rows = outline["headings"]
+    for invalid in (None, rows[::-1], rows * 1400, [dict(rows[1], offset=5)],
+                    [dict(rows[0], level=True)], [dict(rows[0], title="字" * 513)]):
+        assert not bridge.post(encode(**dict(outline, headings=invalid)))
+    for fields in (dict(edit_seq=0), dict(mode="source"), dict(current_heading_id=3),
+                   dict(truncated=True), dict(current_heading_id=True)):
+        assert not bridge.post(encode(**{**outline, **fields}))
+    assert bridge.post(encode(**outline))
+    assert bridge.current_heading == 2 and bridge.goto_heading(2)
+    assert json.loads(commands[-1]) == {**IDENTITY, **SAMPLE["goto_heading"]}
+    assert bridge.post(encode(**dict(outline, headings=None, current_heading_id=None)))
+    assert bridge.current_heading is None and len(bridge.headings) == 3
+    assert bridge.post(encode(**dict(change, edit_seq=2, markdown="正文")))
+    assert not bridge.goto_heading(2) and not bridge.post(encode(**outline))
+    assert not bridge.post(encode(**dict(outline, edit_seq=2, headings=None)))
+
+
 # 复制只能分发当前已加载缓冲中的原文。旧序号、其他内容和扩展字段都被拒绝。
 def test_copy_guard(bridge):
     seen = []
