@@ -349,6 +349,8 @@ P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m mark
 
 P3.23 Debug、Release 各通过 55 项 CTest、258 项 pytest，0 失败、0 跳过。Node 24 项通过。[验证记录](../testing/P3.23_settings.md)
 
+P3.23 后续修正托管工作流 #13 的窗口恢复断言。按屏幕可用区域校验重开矩形，小屏幕复现和本机窗口恢复回归通过。[小屏幕窗口恢复复测](../testing/P3.23_settings.md#小屏幕窗口恢复复测)
+
 P3.22 Debug、Release 各通过 55 项 CTest、249 项 pytest，0 失败、0 跳过。Node 24 项通过。[验证记录](../testing/P3.22_commands.md)
 
 P3.21 Debug、Release 各通过 55 项 CTest、245 项 pytest，0 失败、0 跳过。Node 24 项通过。[验证记录](../testing/P3.21_large.md)

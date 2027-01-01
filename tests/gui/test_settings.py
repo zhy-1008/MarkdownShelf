@@ -3,7 +3,7 @@ from contextlib import closing
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QStyle
 
 from _markdownshelf_core import SortSpec
 from markdownshelf.app.commands import COMMANDS
@@ -63,7 +63,7 @@ def test_preference_page(desktop, qtbot, monkeypatch):
     assert shelf.page.inner.isVisible()
 
 
-# 已有库保留自己的视图，全局初始视图只影响首次访问。侧栏宽度及窗口大小可重开。
+# 已有库保留自己的视图与侧栏设置，重开时按当前屏幕恢复保存的窗口矩形。
 def test_appearance_restore(desktop, qtbot, tmp_path):
     configuration(tmp_path / "config.json", default_view="list", window=[90000, -8000, 1140, 740])
     shelf, session = desktop(True)
@@ -89,12 +89,20 @@ def test_appearance_restore(desktop, qtbot, tmp_path):
     assert saved["default_view"] == "grid" and saved["window"] == list(normal.getRect())
     other, _ = desktop()
     assert not other.page.view.grid and other.page.details.isVisible()
-    assert other.window.geometry() == normal
+    # 保存的是关窗时的矩形，重开时须按可用工作区及标题栏高度校正。
+    margin = other.window.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight)
+    screens = [QApplication.primaryScreen(), *QApplication.screens()]
+    areas = [screen.availableGeometry().adjusted(0, margin, 0, 0) for screen in screens if screen]
+    restored = other.window.geometry()
+    assert restored == visible_geometry(saved["window"], areas)
+    assert any(area.contains(restored) for area in areas)
 
 
 # 从不同显示器大小、负坐标和已经移除的显示器恢复，原屏不足时允许缩小。
 def test_screen_removed():
     a, b = QRect(0, 0, 1280, 760), QRect(-1600, 0, 1600, 860)
+    small = QRect(0, 31, 1024, 697)
+    assert visible_geometry([45, 85, 1028, 714], [small]) == small
     assert visible_geometry([-1500, 30, 1000, 700], [a, b]) == QRect(-1500, 30, 1000, 700)
     assert a.contains(visible_geometry([-1500, 30, 1000, 700], [a]))
     assert visible_geometry([20, 80, 2048, 1600], [a]) == a
