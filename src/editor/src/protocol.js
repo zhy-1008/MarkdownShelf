@@ -67,6 +67,12 @@ function accepts(command, session) {
         case "flush":
             return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
                 && command.request_id > session.request;
+        case "apply_external":
+            return exact(command, [...common, "uri", "title", "position"])
+                && validText(command.title) && !!command.title.trim() && command.title.length <= 4096
+                && validText(command.uri) && command.uri.length <= 2048
+                && /^https?:\/\/[^\s\\<>"]+$/i.test(command.uri)
+                && command.position !== null && validPosition(session.markdown, command.position);
         case "insert_document":
             return exact(command, [...common, "uri", "title"]) && typeof command.uri === "string"
                 && command.uri.startsWith("shelf://document/") && UUID_PATTERN.test(command.uri.slice(17))

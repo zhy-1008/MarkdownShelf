@@ -274,7 +274,7 @@ async function start(bridge, config) {
     }
 
     // 先收齐尚未到达 Vditor 延时回调的输入，再使用实际选区执行一个固定命令。
-    function execute(command, insertion = null) {
+    function execute(command, insertion = null, savedRange = null) {
         if (!session.loaded || composing || !capture()) return;
         const view = remember();
         if (command === "toggleNumbers" || command === "copyCode") {
@@ -290,8 +290,14 @@ async function start(bridge, config) {
             applyEdit(entry.text, entry.view);
             return;
         }
-        const range = view.mode === "ir"
-            ? sourceSelection(pre, current.text, ir.vditor.lute, view.selection) : view.selection;
+        const range = savedRange || (view.mode === "ir"
+            ? sourceSelection(pre, current.text, ir.vditor.lute, view.selection) : view.selection);
+        if (command === "external") {
+            const form = externalForm(current.text, range);
+            if (form.title.length > 4096) notice.textContent = "显示文字过长，请缩短选区。";
+            else send("edit_external", form);
+            return;
+        }
         if (command === "document") {
             send("choose_document");
             return;
@@ -358,6 +364,11 @@ async function start(bridge, config) {
                     send("viewport", remember());
                     send("flush_result", {request_id: command.request_id,
                         markdown: session.markdown, position: position()});
+                }
+                break;
+            case "apply_external":
+                if (capture() && command.edit_seq === session.edit_seq) {
+                    execute("insert", externalMarkdown(command.title, command.uri), command.position);
                 }
                 break;
             case "insert_document":

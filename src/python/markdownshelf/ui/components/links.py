@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
 
+from ...editor.links import browser_url
 from .base import Button, Dialog, bar, field, label
 from ..theme.tokens import METRICS as M
 
@@ -74,3 +75,40 @@ class DocumentPicker(Dialog):
     def selected(self):
         item = self.results.currentItem()
         return (item.data(0, Qt.ItemDataRole.UserRole), item.text(0)) if item else None
+
+
+# 一次编辑一个外链，表单只校验文字和地址，不读取网络内容。
+class ExternalLink(Dialog):
+    # 显示在 Markdown 方括号内的纯文字。
+    caption: object
+    # 主机非空的 HTTP 或 HTTPS 绝对地址。
+    address: object
+    # 地址无效时保留原输入并提示修改。
+    hint: object
+
+    # 外链插入可用所选文字初始化，修改已有链接时回填两项。
+    def __init__(self, parent, title, uri):
+        super().__init__(parent, parent.tr("编辑外部链接") if uri else parent.tr("插入外部链接"),
+                         parent.tr("应用") if uri else parent.tr("插入"))
+        self.setMinimumWidth(M["cardWidth"] + M["gutter"] * 4)
+        self.caption = field(self.tr("显示文字"), title)
+        self.address = field(self.tr("网页地址"), uri)
+        self.address.setPlaceholderText("https://")
+        self.caption.setMaxLength(4096)
+        self.address.setMaxLength(2048)
+        for widget in (self.caption, self.address):
+            self.body.addWidget(label(widget.accessibleName()))
+            self.body.addWidget(widget)
+            widget.textChanged.connect(self.validate)
+        self.hint = label("", "muted")
+        self.body.addWidget(self.hint)
+        self.validate()
+        (self.address if title else self.caption).setFocus()
+
+    # 禁用无效提交，用户必须明确选择目标。
+    def validate(self):
+        value = self.address.text().strip()
+        valid = browser_url(value) is not None
+        self.hint.setText(self.tr("仅在点击链接时由系统浏览器打开。") if valid or not value
+                          else self.tr("请输入完整的 HTTP 或 HTTPS 网页地址。"))
+        self.confirm.setEnabled(valid and bool(self.caption.text().strip()))

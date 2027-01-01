@@ -1,0 +1,6 @@
+{
+  "valid": ["https://example.invalid/doc?a=1&b=2#section", "http://example.invalid:8080/中文", "HTTPS://example.invalid/"],
+  "invalid": ["https:///no-host", "ftp://example.invalid/", "file:///C:/image", "javascript:alert(0)", "data:text/plain,hi",
+              "https://name@example.invalid/", "https://example.invalid:99999/", "https://example.invalid/\\x",
+              "https://example.invalid/%0a", "https://example.invalid/%xx", "https://example.invalid/ x", "//example.invalid"]
+}

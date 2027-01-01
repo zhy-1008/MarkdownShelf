@@ -1,8 +1,9 @@
 from pathlib import Path
+from time import monotonic
 from uuid import UUID, uuid4
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -12,6 +13,7 @@ from ..app.diagnostics import EventLogger
 from ..i18n import LOCALE
 from ..ui.theme import ThemeManager
 from .bridge import EditorBridge
+from .links import browser_url
 from .resources import ENTRY, GIF, SVG, LocalFiles, RequestFilter, resources
 
 
@@ -44,6 +46,8 @@ class EditorPage(QWebEnginePage):
 
 # 窗口拥有的双模式编辑器，只能在主线程创建。每个实例使用独立的非持久 profile。
 class EditorView(QWebEngineView):
+    # 真实鼠标释放后的一次性外链授权，超过一秒失效。
+    _click_until = 0.0
     # 本地文件、原始图片字节或位图副本，禁止将路径暴露给网页。
     image_input = Signal(object)
     # 只读本地资源和权限策略的所有者，须活过页面。
@@ -97,6 +101,7 @@ class EditorView(QWebEngineView):
         self.setPage(page)
         if managed:
             self.bridge.mode_changed.connect(self._install_input)
+            self.bridge.web_requested.connect(self._open_web)
         self.load(ENTRY)
 
     # WebEngine 的真实键盘目标是渲染代理，重建后重新关联。
@@ -119,8 +124,19 @@ class EditorView(QWebEngineView):
                 return mime.imageData().copy()
         return None
 
-    # 只截获粘贴图片键，纯文字和普通快捷键继续交给当前控件处理。
+    # 网页无法自行导航。仅当前编辑器的一次真实点击能把 HTTP(S) 转交系统。
+    def _open_web(self, uri):
+        deadline, self._click_until = self._click_until, 0.0
+        url = browser_url(uri)
+        if url is None or not self.isVisible() or monotonic() > deadline:
+            return
+        if not QDesktopServices.openUrl(url):
+            self.window().statusBar().showMessage(self.tr("无法打开系统浏览器，请检查默认浏览器设置。"))
+
+    # 记录主按钮释放，截获粘贴图片，普通键盘事件继续交给当前控件处理。
     def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            self._click_until = monotonic() + 1
         if event.type() == QEvent.Type.KeyPress and event.matches(QKeySequence.StandardKey.Paste):
             source = self.image_source(QApplication.clipboard().mimeData())
             if source is not None:

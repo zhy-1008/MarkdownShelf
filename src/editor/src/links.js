@@ -22,6 +22,21 @@ function sourceLink(text, cursor) {
     return null;
 }
 
+// 只有光标或选择完全位于已有网页链接内时才编辑原链接，其他选区作为新链接文字。
+function externalForm(text, range) {
+    const current = sourceLink(text, range[0]);
+    if (current && range[1] <= current.stop && /^https?:\/\//i.test(current.uri)) {
+        return {title:current.title.replace(/\\([\\[\]*_~\x60])/g, "$1"), uri:current.uri,
+            position:[current.start, current.stop]};
+    }
+    return {title:text.slice(...range).replace(/\n/g, " "), uri:"", position:range};
+}
+
+// 对可能提前结束 Markdown 地址的括号逐个编码，保留已有查询串和片段。
+function externalMarkdown(title, uri) {
+    return "[" + linkLabel(title) + "](" + uri.replaceAll("(", "%28").replaceAll(")", "%29") + ")";
+}
+
 // IR 的真实地址由当前行内节点保存。只有主动点击文字时才允许路由。
 function clickedLink(event, pre, area) {
     if (!event.isTrusted || event.button !== 0) return null;
@@ -33,4 +48,4 @@ function clickedLink(event, pre, area) {
     return null;
 }
 
-if (typeof module !== "undefined") module.exports = {linkLabel, sourceLink};
+if (typeof module !== "undefined") module.exports = {linkLabel, sourceLink, externalForm, externalMarkdown};

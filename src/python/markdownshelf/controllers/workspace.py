@@ -11,7 +11,7 @@ from ..editor.bridge import MAX_BODY, valid_view
 from ..editor.view import EditorView
 from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
-from ..ui.components.links import DocumentPicker
+from ..ui.components.links import DocumentPicker, ExternalLink
 from ..ui.theme.tokens import METRICS as M
 from .saving import SaveSession
 from .images import Images
@@ -309,6 +309,27 @@ class Workspace(QObject):
                 else:
                     save.commit("manual")
 
+    # 在 Qt 事件循环下一轮弹出表单，避免在 WebChannel 消息处理过程中阻塞页面。
+    def external(self, tab, title, uri, position):
+        if not tab.view.isVisible() or self.waiting:
+            return
+        seq = tab.view.bridge.edit_seq
+
+        # 取消时不修改正文或撤销历史，关闭或切页后的旧表单结果不再投递。
+        def edit():
+            if self.tabs.get(self.current) is not tab or not self.active():
+                return
+            dialog = ExternalLink(self.shelf.window, title, uri)
+            accepted = dialog.exec()
+            if self.tabs.get(self.current) is tab and self.active():
+                if accepted and not tab.view.bridge.apply_external(
+                        seq, position, dialog.caption.text().strip(), dialog.address.text().strip()):
+                    self.shelf.window.statusBar().showMessage(self.tr("无法应用链接，请重新选择文字。"))
+                tab.view.setFocus()
+            dialog.deleteLater()
+
+        QTimer.singleShot(0, edit)
+
     # 在工作线程分批读取全部活跃标题。选择器仅持有显示字段，不复制正文。
     def choose_document(self, tab):
         if not tab.view.isVisible() or self.waiting:
@@ -403,6 +424,7 @@ class Workspace(QObject):
             view.bridge.outline_changed.connect(lambda: self.outline(key, view))
             view.bridge.open_find.connect(lambda: self.find(view))
             tab = self.tabs[key]
+            view.bridge.edit_external.connect(lambda title, uri, pos: self.external(tab, title, uri, pos))
             view.bridge.choose_document.connect(lambda: self.choose_document(tab))
             view.bridge.document_requested.connect(lambda target: self.follow(tab, target))
             view.bridge.invalid_link.connect(self.invalid_link)

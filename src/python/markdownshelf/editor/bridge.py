@@ -1,7 +1,7 @@
 import json
 from dataclasses import dataclass
 from ..i18n import web_language
-from .links import document_key
+from .links import browser_url, document_key
 from uuid import UUID
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -105,6 +105,10 @@ def decode_headings(rows, text):
 
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
+    # 已校验的外链表单初值与源码编辑区间，均限当前序号。
+    edit_external = Signal(str, str, list)
+    # 只分发当前缓冲中实际存在的合法网页地址。
+    web_requested = Signal(str)
     # 触发当前文档的标题选择器。
     choose_document = Signal()
     # 仅传递已确认的目标 UUID，不把原链接当成文件路径。
@@ -251,6 +255,15 @@ class EditorBridge(QObject):
         self._send("goto_heading", heading_id=index, offset=self.headings[index].offset)
         return True
 
+    # 表单确认后只替换捕获的同序号源码范围，晚到结果不能作用于新输入。
+    def apply_external(self, seq, position, title, uri):
+        if (self._closed or not self.loaded or self.edit_seq != seq or position is None
+                or not _valid_position(self.markdown, position) or not _valid_body(title) or not title.strip()
+                or len(title.encode("utf-16-le")) > 8192 or browser_url(uri) is None):
+            return False
+        self._send("apply_external", position=position, title=title, uri=uri)
+        return True
+
     # 只允许绑定实际目标的非空显示文字，Web 端负责 Markdown 转义。
     def insert_document(self, key, title):
         uri = f"shelf://document/{key}"
@@ -347,6 +360,14 @@ class EditorBridge(QObject):
                 self._finding = None
                 self.mode_changed.emit()
             return True
+        if kind == "edit_external" and event.keys() == {"title", "uri", "position"} and self.loaded:
+            title, uri, position = event["title"], event["uri"], event["position"]
+            if (position is None or not _valid_position(self.markdown, position)
+                    or not _valid_body(title) or len(title.encode("utf-16-le")) > 8192
+                    or not isinstance(uri, str) or (uri and (browser_url(uri) is None or uri not in self.markdown))):
+                return False
+            self.edit_external.emit(title, uri, position)
+            return True
         if kind == "choose_document" and not event and self.loaded:
             self.choose_document.emit()
             return True
@@ -357,6 +378,9 @@ class EditorBridge(QObject):
             target = document_key(uri)
             if target:
                 self.document_requested.emit(target)
+                return True
+            if browser_url(uri) is not None:
+                self.web_requested.emit(uri)
                 return True
             self.invalid_link.emit()
             return False

@@ -37,3 +37,4 @@ git diff --cached --check
 | P3.16 文档内查找 | T03、T05 | 53 | 221 | [讲解](../development/P3.16_find.md) · [验证](../testing/P3.16_find.md) |
 | P3.17 本地图片与资源生命周期 | T06 | 55 | 226 | [讲解](../development/P3.17_assets.md) · [验证](../testing/P3.17_assets.md) |
 | P3.18 UUID 内部链接 | T03 | 55 | 231 | [讲解](../development/P3.18_links.md) · [验证](../testing/P3.18_links.md) |
+| P3.19 外链路由与离线网络边界 | T03、T18 | 55 | 235 | [讲解](../development/P3.19_external.md) · [验证](../testing/P3.19_external.md) |
