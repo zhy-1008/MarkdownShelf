@@ -7,6 +7,6 @@ class WebThemeAdapter:
     @staticmethod
     def payload(theme: Snapshot) -> dict:
         keys = ("background", "surface", "text", "muted", "accent", "focus", "selected", "link",
-                "code", "keyword", "string", "disabled", "line", "body", "nav", "lineHeight")
+                "code", "keyword", "string", "disabled", "line", "match", "body", "nav", "lineHeight")
         return dict(schema_version=2, theme_id=theme.theme_id, generation=theme.generation,
                     tokens={key: theme.tokens[key] for key in keys})

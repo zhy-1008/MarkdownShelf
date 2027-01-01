@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QSplitter, QStackedWidget, QTabBar, QVBoxLayout, Q
 
 from ..components.base import Button, Dialog, bar, label, menu
 from ..components.outline import Outline
+from ..components.find import FindBar
 from ..theme.tokens import METRICS as M
 from .shelf import Details
 
@@ -99,6 +100,8 @@ class DocumentTabs(QTabBar):
 
 # 编辑页面只组合按需创建的 Web 视图和独立文档属性，正文由各页自己持有。
 class WorkspacePage(QSplitter):
+    # 当前页的查找输入与计数。
+    find: FindBar
     # Qt 页面栈保留后台编辑器及撤销历史。
     views: QStackedWidget
     # 当前篇的属性、标签导航与收藏。
@@ -128,6 +131,8 @@ class WorkspacePage(QSplitter):
         layout = QVBoxLayout(center)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        self.find = FindBar()
+        layout.addWidget(self.find)
         layout.addWidget(self.views, 1)
         self.strip = bar(self.tr("保存状态"))
         row = self.strip.layout()

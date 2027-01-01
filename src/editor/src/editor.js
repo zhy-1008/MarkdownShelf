@@ -87,6 +87,7 @@ async function start(bridge, config) {
     function publish(text) {
         session.markdown = text;
         session.edit_seq++;
+        finder.clear();
         outline.schedule();
         toolbar.get("undo").disabled = !undo.length;
         toolbar.get("redo").disabled = !redo.length;
@@ -113,6 +114,8 @@ async function start(bridge, config) {
     sourcePane.append(gutter);
     const codeBlocks = codePresentation({reader, pre, sourcePane, area, gutter, send, notice});
     const outline = documentOutline({reader, pre, area, sourcePane, session, send});
+    const finder = documentFind({pre, area, sourcePane, lute: ir.vditor.lute, session, codeBlocks, send});
+    document.getElementById("find").onclick = () => send("open_find");
 
     // 只渲染当前可见的行号，滚动不重建整篇源码。
     function numbers() {
@@ -346,6 +349,11 @@ async function start(bridge, config) {
                         markdown: session.markdown, position: position()});
                 }
                 break;
+            case "find":
+                if (command.action === "clear" || (capture() && command.edit_seq === session.edit_seq)) {
+                    finder.run(command);
+                }
+                break;
             case "goto_heading":
                 if (!composing && capture() && command.edit_seq === session.edit_seq) {
                     outline.go(command.heading_id, command.offset);
@@ -399,6 +407,12 @@ async function start(bridge, config) {
     document.addEventListener("keydown", event => {
         if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.isComposing && !composing
             && (pre.contains(event.target) || area === event.target)) {
+            if (event.code === "KeyF") {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                send("open_find");
+                return;
+            }
             const command = {KeyB: "bold", KeyZ: "undo", KeyY: "redo"}[event.code];
             if (command) {
                 event.preventDefault();

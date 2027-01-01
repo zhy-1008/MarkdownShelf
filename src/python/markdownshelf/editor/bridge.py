@@ -104,6 +104,16 @@ def decode_headings(rows, text):
 
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
+    # 仅由当前编辑器请求打开窗口内的查找面板。
+    open_find = Signal()
+    # 视图加载或实际模式改变，滚动不触发。
+    mode_changed = Signal()
+    # 已核对请求号的当前序号、总数和无法映射提示。
+    found = Signal(int, int, bool)
+    # 本页单调请求号，独立于保存刷新。
+    find_request = 0
+    # 等待回复的请求号、模式和编辑序号。
+    _finding = None
     # 正文确认后通知窗口刷新当前页签的脏标记。
     edited = Signal(int)
     # 刷新结果已与内存正文和序号比对，供工作区切换使用。
@@ -232,6 +242,18 @@ class EditorBridge(QObject):
         self._send("goto_heading", heading_id=index, offset=self.headings[index].offset)
         return True
 
+    # 仅发送受限字面量和固定动作，输入长度按 UTF-16 校验。
+    def find(self, text, match_case=False, whole_word=False, action="query"):
+        if (self._closed or not self.loaded or not _valid_body(text) or len(text.encode("utf-16-le")) > 1024
+                or type(match_case) is not bool or type(whole_word) is not bool
+                or action not in ("query", "next", "previous", "clear")):
+            return False
+        self.find_request += 1
+        self._finding = self.find_request, self.mode, self.edit_seq
+        self._send("find", request_id=self.find_request, mode=self.mode, text=text,
+                   match_case=match_case, whole_word=whole_word, action=action)
+        return True
+
     # 精确选中源码中的字节区间，实际选区由下一次刷新确认。
     def select_source(self, start: int, end: int) -> None:
         self._require_ready()
@@ -289,8 +311,24 @@ class EditorBridge(QObject):
                 self.theme_applied = generation
                 return True
         if kind == "viewport" and valid_view(event, self.markdown):
+            changed = not self.loaded or event["mode"] != self.mode
             self.viewport = event
             self.loaded = True
+            if changed:
+                self._finding = None
+                self.mode_changed.emit()
+            return True
+        if kind == "open_find" and not event and self.loaded:
+            self.open_find.emit()
+            return True
+        if kind == "find_result" and event.keys() == {"request_id", "mode", "current", "total", "omitted"}:
+            request, mode, current, total = (event[k] for k in ("request_id", "mode", "current", "total"))
+            if (type(request) is not int or self._finding != (request, mode, seq) or mode != self.mode
+                    or type(current) is not int or type(total) is not int or type(event["omitted"]) is not bool
+                    or not 0 <= current <= total <= MAX_BODY * 2 or bool(current) != bool(total)):
+                return False
+            self._finding = None
+            self.found.emit(current, total, event["omitted"])
             return True
         if kind == "outline_sync" and event.keys() == {"mode", "headings", "current_heading_id", "truncated"}:
             if not self.loaded or event["mode"] != self.mode or type(event["truncated"]) is not bool:

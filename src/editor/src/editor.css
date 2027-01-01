@@ -94,6 +94,9 @@ section.vditor { border: none; }
 #ir .vditor-reset [data-block]::before { color: var(--muted); }
 
 /* 高亮范围与选区相互独立，切换明暗主题不重排或替换编辑区。 */
+::highlight(find-all), ::highlight(find-active) { background-color: var(--match); color: var(--text); }
+::highlight(find-active) { text-decoration: underline 2px var(--focus); }
+#find { display: grid; place-items: center; color: var(--link); }
 ::highlight(code-keyword) { color: var(--keyword); }
 ::highlight(code-string) { color: var(--string); }
 ::highlight(code-comment) { color: var(--muted); }

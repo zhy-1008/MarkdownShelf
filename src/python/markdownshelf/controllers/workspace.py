@@ -108,6 +108,8 @@ class Workspace(QObject):
         themes.autosave_changed.connect(self._policy)
         self.page.retry.clicked.connect(lambda: self.manual(retry=True))
         QShortcut("Ctrl+S", shelf.page, activated=self.manual)
+        QShortcut("Ctrl+F", self.page, activated=self.find)
+        QShortcut("Esc", self.page.find, activated=lambda: self.page.find.step("clear"))
         self.page.outline.jump.connect(self.jump)
         self.page.splitterMoved.connect(self._width)
         self.page.tabs.chosen.connect(self.open)
@@ -120,6 +122,13 @@ class Workspace(QObject):
         QShortcut("Ctrl+Tab", shelf.page, activated=lambda: self.cycle(1))
         QShortcut("Ctrl+Shift+Tab", shelf.page, activated=lambda: self.cycle(-1))
         QShortcut("Ctrl+W", shelf.page, activated=lambda: self.remove([self.current]) if self.active() else None)
+
+    # 仅在当前编辑器接管文档内查找，忽略后台页的迟到命令。
+    def find(self, view=None):
+        if self.active() and self.current in self.tabs:
+            current = self.tabs[self.current].view
+            if current and (not view or current is view):
+                self.page.find.begin(current)
 
     # 编辑页是否为当前可见页面；切至搜索或书架后不借用其焦点。
     def active(self):
@@ -341,6 +350,7 @@ class Workspace(QObject):
             self.tabs[key] = Tab(item, position, view, SaveSession(self, view.bridge, item),
                                  existing.collapsed if existing else set())
             view.bridge.outline_changed.connect(lambda: self.outline(key, view))
+            view.bridge.open_find.connect(lambda: self.find(view))
             if not existing:
                 self.page.tabs.add(item)
             self.display(key)
@@ -364,6 +374,8 @@ class Workspace(QObject):
     # 确认工作区已切换后再更新阅读时间，属性浏览和后台恢复都不计入。
     def display(self, key):
         shelf, tab = self.shelf, self.tabs[key]
+        if self.current != key:
+            self.page.find.detach()
         self.current = key
         self.describe(key)
         self.sync()
@@ -507,6 +519,8 @@ class Workspace(QObject):
                 tab = self.tabs.pop(key)
                 self.page.tabs.removeTab(previous.index(key))
                 if tab.view:
+                    if self.page.find.view is tab.view:
+                        self.page.find.detach()
                     tab.view.shutdown()
                     self.page.views.removeWidget(tab.view)
                     tab.view.deleteLater()
@@ -529,6 +543,7 @@ class Workspace(QObject):
     # 只持久化布局与身份；释放前关闭信道，拒收离开后的任何编辑回包。
     def shutdown(self):
         self.intent += 1
+        self.page.find.detach()
         states = []
         for key, tab in self.tabs.items():
             position = self.recovery.positions.get(key, tab.position)

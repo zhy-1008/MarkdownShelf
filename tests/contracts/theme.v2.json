@@ -16,6 +16,7 @@
     "string": "#8FE0CC",
     "disabled": "#89A3B9",
     "line": "#304C66",
+    "match": "#6B5020",
     "body": 16,
     "nav": 14,
     "lineHeight": 24

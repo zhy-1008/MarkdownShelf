@@ -48,7 +48,7 @@ function codePresentation({reader, pre, sourcePane, area, gutter, send, notice})
     const hidden = new Set();
     const colors = new Map();
     const supported = Boolean(window.Highlight && CSS.highlights);
-    let pending = 0;
+    let pending = 0, finding = false;
 
     // 同一份 Markdown 只取代码正文，保留缩进、空行和末尾换行，拒绝空块。
     async function copy(value, button) {
@@ -86,7 +86,7 @@ function codePresentation({reader, pre, sourcePane, area, gutter, send, notice})
         mirror.replaceChildren();
         const text = area.value;
         const blocks = fencedBlocks(text);
-        const active = supported && blocks.length > 0;
+        const active = supported && (finding || blocks.length > 0);
         area.classList.toggle("colored", active);
         mirror.hidden = !active;
         if (!active) return;
@@ -210,7 +210,13 @@ function codePresentation({reader, pre, sourcePane, area, gutter, send, notice})
     area.addEventListener("input", schedule);
     new ResizeObserver(relocate).observe(pre);
     new ResizeObserver(scrollSource).observe(area);
-    return {render, schedule, command};
+    // 查找与代码高亮共享一个镜像，先完成待处理的输入刷新，避免异步销毁范围。
+    function forFind(enabled) {
+        finding = enabled;
+        if (!sourcePane.hidden) render();
+        return mirror;
+    }
+    return {render, schedule, command, forFind};
 }
 
 if (typeof module !== "undefined") module.exports = {codeLanguage};

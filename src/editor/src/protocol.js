@@ -27,7 +27,7 @@ function validPosition(text, position) {
 // 校验完整颜色集和逻辑像素，拒绝 CSS 表达式与重复版本。
 function validTheme(theme, generation) {
     const colors = ["background", "surface", "text", "muted", "accent", "focus", "selected",
-        "link", "code", "keyword", "string", "disabled", "line"];
+        "link", "code", "keyword", "string", "disabled", "line", "match"];
     const sizes = ["body", "nav", "lineHeight"];
     return exact(theme, ["schema_version", "theme_id", "generation", "tokens"])
         && theme.schema_version === 2 && ["light", "dark"].includes(theme.theme_id)
@@ -67,6 +67,12 @@ function accepts(command, session) {
         case "flush":
             return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
                 && command.request_id > session.request;
+        case "find":
+            return exact(command, [...common, "request_id", "mode", "text", "match_case", "whole_word", "action"])
+                && Number.isSafeInteger(command.request_id) && command.request_id > (session.findRequest || 0)
+                && ["source", "ir"].includes(command.mode) && validText(command.text) && command.text.length <= 512
+                && typeof command.match_case === "boolean" && typeof command.whole_word === "boolean"
+                && ["query", "previous", "next", "clear"].includes(command.action);
         case "goto_heading":
             return exact(command, [...common, "heading_id", "offset"])
                 && Number.isSafeInteger(command.heading_id) && command.heading_id >= 0
