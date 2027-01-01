@@ -94,7 +94,7 @@ class SearchController(QObject):
         if not self.active():
             if not self.shelf.workspace.leave():
                 return
-            self.shelf.workspace.intent += 1
+            self.shelf.workspace.invalidate()
             shell = self.shelf.page
             if self.source is None or shell.pages.currentWidget() == shell.inner:
                 self.source = self.shelf.snapshot()

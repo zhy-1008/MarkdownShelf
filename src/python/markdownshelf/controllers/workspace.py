@@ -7,7 +7,8 @@ from PySide6.QtGui import QGuiApplication, QShortcut
 
 from _markdownshelf_core import EditToken, LibraryError, ListQuery
 
-from ..editor.bridge import MAX_BODY, valid_view
+from ..editor.bridge import valid_view
+from ..editor.segments import Segments
 from ..editor.view import EditorView
 from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
@@ -75,6 +76,12 @@ class Workspace(QObject):
     current: str | None
     # 只接受最后一次打开请求的激活意图。
     intent: int
+    # 当前后台读取票据，文档到达后取消权转交给准备中的页面。
+    opening = None
+    # 大文档未确认前暂存的隐藏视图，不进入标签和最近阅读。
+    preparing = None
+    # 防止本地渲染器异常后进度条无限等待。
+    deadline: QTimer
     # 每次新建 Web 页面时递增，关闭重开不得重用。
     generation: int
     # 属性刷新与导航更新独立版本化。
@@ -104,6 +111,9 @@ class Workspace(QObject):
         self.shelf, self.themes = shelf, themes
         self.page = WorkspacePage(shelf.page)
         self.tabs, self.current = {}, None
+        self.page.cancel_open.clicked.connect(self.cancel_open)
+        self.deadline = QTimer(self, singleShot=True, interval=30000)
+        self.deadline.timeout.connect(self.load_failed)
         self.intent = self.generation = self.metadata = 0
         self.restored = self.started = self.waiting = False
         self.epoch = -1
@@ -391,6 +401,31 @@ class Workspace(QObject):
     def invalid_link(self, error=None):
         self.shelf.window.statusBar().showMessage(self.tr("链接已失效，目标不存在或不可用。"))
 
+    # 先使旧回调失效，再释放尚未发布的视图，保留原页、选择和未保存缓冲。
+    def invalidate(self):
+        self.intent += 1
+        self.deadline.stop()
+        if self.opening:
+            self.shelf.window.jobs.cancel(self.opening)
+            self.opening = None
+        if self.preparing:
+            view, self.preparing = self.preparing, None
+            view.shutdown()
+            view.deleteLater()
+        self.page.loading.hide()
+
+    # 取消仅作用于正在准备的这一次打开。
+    def cancel_open(self):
+        self.invalidate()
+        self.sync()
+        self.shelf.window.statusBar().showMessage(self.tr("已取消打开，原页面已保留。"))
+
+    # 加载失败不能把空白编辑器当作已经读出的正文。
+    def load_failed(self):
+        self.invalidate()
+        self.sync()
+        self.shelf.window.statusBar().showMessage(self.tr("编辑器未能载入，原页面已保留。请重试。"))
+
     # 所有入口使用同一文档标识。先核对有效文档，再决定复用或新建。
     def open(self, key, failed=None, *, origin=None):
         if not key or self.waiting or self.shelf.closed:
@@ -404,39 +439,86 @@ class Workspace(QObject):
             self.recovery.revisit(key)
             return
         self.sync()
-        self.intent += 1
+        self.invalidate()
         number, docs = self.intent, self.shelf.docs
         existing = self.tabs.get(key)
         if existing and existing.view and not failed:
             self.activate(key)
             return
 
+        self.page.progress.setText(self.tr("正在读取文档…"))
+        self.page.loading.show()
+
+        # 后台完成跨绑定取值、UTF-8 计量及分段。重复打开已有编辑器只核对身份。
+        def read():
+            item = docs.get(key)
+            text = item.body_md if not existing or not existing.view else ""
+            return item, text, Segments.prepare(text)
+
         # 只有当前意图可创建新页面，校验恢复的选区，越界时保留模式。
-        def show(item):
-            if number != self.intent or self.waiting:
+        def show(result):
+            if number != self.intent:
                 return
+            self.opening = None
+            self.page.loading.hide()
+            if self.waiting:
+                return
+            item, text, segments = result
             if origin and (origin != self.current or not self.active()):
                 return
             if existing and existing.view:
                 self.activate(key, origin)
                 return
-            if len(item.body_md.encode()) > MAX_BODY:
-                self.shelf.window.statusBar().showMessage(self.tr("当前编辑器仅支持 1 MiB 以内的正文，原文档未改变。"))
-                return
-            if not self.leave():
-                return
-            position = self.recovery.positions.pop(key, existing.position if existing else {})
-            if not valid_view(position, item.body_md):
+            position = self.recovery.positions.get(key, existing.position if existing else {})
+            if not valid_view(position, text):
                 mode = "source" if isinstance(position, dict) and position.get("mode") == "source" else "ir"
                 position = dict(mode=mode, selection=None, scroll=0)
+            if segments and segments.protected and position["mode"] != "source":
+                position = dict(mode="source", selection=None, scroll=0)
             self.generation += 1
             try:
-                view = EditorView(self.page.views, item.body_md, doc_uuid=UUID(key), generation=self.generation,
-                                  logger=self.shelf.window.logger, themes=self.themes, managed=True, **position)
+                view = EditorView(self.page.views, text, doc_uuid=UUID(key), generation=self.generation,
+                                  logger=self.shelf.window.logger, themes=self.themes, managed=True,
+                                  segments=segments, **position)
             except (OSError, RuntimeError, ValueError):
-                self.shelf.window.statusBar().showMessage(self.tr("编辑器未能载入，文档过大或本地资源不可用。"))
+                self.load_failed()
+                return
+            if not segments:
+                publish(item, position, view)
+                return
+            self.preparing = view
+            view.hide()
+            self.page.loading.show()
+            self.deadline.start()
+            mode = self.tr("受保护源码") if segments.protected else self.tr("分段编辑")
+
+            # 每次仅在上一段已进渲染进程后推进计数。
+            def progress(done, total):
+                if self.preparing is view:
+                    self.deadline.start()
+                    self.page.progress.setText(self.tr("正在加载大文档 · {:.2f} MiB · {} · {}/{} 段").format(
+                        segments.size / 1048576, mode, done, total))
+
+            # 退出 WebChannel 回调后再刷新旧页，防止嵌套刷新阻塞就绪消息。
+            def ready():
+                view.bridge.mode_changed.disconnect(ready)
+                QTimer.singleShot(0, lambda: publish(item, position, view) if self.preparing is view else None)
+
+            progress(0, len(segments.parts))
+            view.bridge.progress.connect(progress)
+            view.bridge.mode_changed.connect(ready)
+
+        # 首次视口确认后才切页和记录阅读。切换屏障失败仍销毁临时页面。
+        def publish(item, position, view):
+            self.deadline.stop()
+            self.preparing = None
+            self.page.loading.hide()
+            if not self.leave() or number != self.intent or self.shelf.closed:
+                view.shutdown()
+                view.deleteLater()
                 self.sync()
                 return
+            self.recovery.positions.pop(key, None)
             self.page.views.addWidget(view)
             self.tabs[key] = Tab(item, position, view, SaveSession(self, view.bridge, item),
                                  existing.collapsed if existing else set())
@@ -459,11 +541,13 @@ class Workspace(QObject):
         # 搜索页面可按原请求号决定是否刷新无效目标。
         def rejected(error):
             if number == self.intent:
+                self.opening = None
+                self.page.loading.hide()
                 self.sync()
                 if failed:
                     failed(error)
 
-        self.shelf.submit(self.tr("打开文档"), lambda: docs.get(key), show, failed=rejected)
+        self.opening = self.shelf.submit(self.tr("打开文档"), read, show, failed=rejected)
 
     # 同一标签重新聚焦时复用页面和未保存缓冲。
     def activate(self, key, origin=None):
@@ -614,7 +698,7 @@ class Workspace(QObject):
         visible = self.active()
         if not self.protect(keys):
             return
-        self.intent += 1
+        self.invalidate()
         previous = list(self.tabs)
         origin = self.tabs[self.current].origin if self.current in keys else None
         for tab in self.tabs.values():
@@ -677,7 +761,7 @@ class Workspace(QObject):
 
     # 只持久化布局与身份；释放前关闭信道，拒收离开后的任何编辑回包。
     def shutdown(self):
-        self.intent += 1
+        self.invalidate()
         self.page.find.detach()
         states = []
         for key, tab in self.tabs.items():

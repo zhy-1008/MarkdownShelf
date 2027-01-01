@@ -23,6 +23,15 @@ button:disabled { color: var(--disabled); }
 button[aria-pressed="true"] { background: var(--selected); color: var(--link); font-weight: 600; }
 #notice { color: var(--muted); padding: .25em 1em; background: var(--surface); }
 #notice:empty, [hidden] { display: none !important; }
+#segments { display: flex; flex-wrap: wrap; gap: .3em; align-items: center; padding: .15em 1em;
+            color: var(--muted); background: var(--surface); }
+#segments strong { margin-right: auto; color: var(--link); }
+#segments button:hover { background: var(--selected); }
+#sample { width: min(48rem, 85%); max-height: 80%; overflow: auto; background: var(--background);
+          color: var(--text); border-radius: .5em; border: 1px solid var(--line); }
+#sample button { position: sticky; top: 0; background: var(--selected); color: var(--link); }
+#sample article { color: inherit; background: inherit; overflow-wrap: anywhere; }
+#sample pre { overflow: auto; color: var(--text); background: var(--code); }
 header { background: var(--background); padding: .45rem .85rem; flex-wrap: wrap; }
 header > button { white-space: nowrap; padding: .35rem .5rem; font-size: .9em; }
 header > button:hover, #tools button:hover, #menu button:hover { background: var(--surface); }

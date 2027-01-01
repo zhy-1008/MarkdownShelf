@@ -42,7 +42,7 @@ def register_schemes() -> None:
 
 # 一方脚本使用显式清单，测试夹具和资源处理器共用。
 EDITOR_FILES = ("index.html", "editor.css", "protocol.js", "format.js", "toolbar.js",
-                "blocks.js", "code.js", "outline.js", "find.js", "links.js", "statistics.js", "editor.js")
+                "blocks.js", "code.js", "outline.js", "find.js", "links.js", "statistics.js", "segments.js", "editor.js")
 
 
 # Chromium 会给仅含主机的地址补一个斜线，拒绝端口、查询、用户信息和任意文件路径。

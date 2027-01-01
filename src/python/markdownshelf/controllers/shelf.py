@@ -400,7 +400,7 @@ class ShelfController(QObject):
         if not self.workspace.leave():
             return
         if remember or self.page.pages.currentWidget() != self.page.inner:
-            self.workspace.intent += 1
+            self.workspace.invalidate()
         if remember:
             self.initial = location or {}
         self.count.show()

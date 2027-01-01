@@ -96,6 +96,8 @@ class Outline(QFrame):
                     parents.append((heading.level, item))
                 self.tree.setVisible(bool(self.rows))
                 self.empty.setVisible(not self.rows)
+            pending = bridge.segments and bridge.segments.protected and bridge.outline_seq < 0
+            self.empty.setText(self.tr("点击「加载大纲」查看章节") if pending else self.tr("本文档没有标题"))
             self.limit.setVisible(bridge.outline_truncated)
             index = bridge.current_heading
             if index is None:

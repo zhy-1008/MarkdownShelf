@@ -20,6 +20,7 @@
   <script defer src="statistics.js"></script>
   <script defer src="format.js"></script>
   <script defer src="toolbar.js"></script>
+  <script defer src="segments.js"></script>
   <script defer src="editor.js"></script>
 </head>
 <body>
@@ -32,7 +33,13 @@
     <button id="plain" type="button" disabled>Markdown 源码</button>
   </header>
   <div id="menu" hidden aria-label="格式选项"></div>
+  <nav id="segments" hidden aria-label="大文档分段">
+    <strong></strong>
+    <button id="previous">上一段</button><span></span><button id="next">下一段</button>
+    <button id="outline">加载大纲</button><button id="preview">预览本段</button>
+  </nav>
   <span id="notice" role="status">正在载入本地编辑器…</span>
+  <dialog id="sample"><button>关闭预览</button><article class="vditor-reset"></article></dialog>
   <main>
     <section id="ir"></section>
     <section id="source" hidden></section>

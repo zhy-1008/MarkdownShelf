@@ -39,3 +39,4 @@ git diff --cached --check
 | P3.18 UUID 内部链接 | T03 | 55 | 231 | [讲解](../development/P3.18_links.md) · [验证](../testing/P3.18_links.md) |
 | P3.19 外链路由与离线网络边界 | T03、T18 | 55 | 235 | [讲解](../development/P3.19_external.md) · [验证](../testing/P3.19_external.md) |
 | P3.20 编辑状态栏 | T03、T04 | 55 | 240 | [讲解](../development/P3.20_status.md) · [验证](../testing/P3.20_status.md) |
+| P3.21 大文档加载与编辑保护 | T14、T17 | 55 | 245 | [讲解](../development/P3.21_large.md) · [验证](../testing/P3.21_large.md) |

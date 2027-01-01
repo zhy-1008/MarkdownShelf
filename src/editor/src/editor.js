@@ -29,13 +29,14 @@ async function start(bridge, config) {
         || !Number.isSafeInteger(editor_generation) || editor_generation < 1
         || !validLanguage(language) || !window.VditorI18n) throw Error("editor.config");
     const session = {doc_uuid, editor_generation, edit_seq: 0, loaded: false,
-        markdown: "", theme: 0, request: 0};
+        markdown: "", theme: 0, request: 0, parts: []};
+    let pages = null;
     const notice = document.getElementById("notice");
     const rendered = document.getElementById("rendered");
     const plain = document.getElementById("plain");
     const irPane = document.getElementById("ir");
     const sourcePane = document.getElementById("source");
-    let baseline = "";
+    let baseline = "", boundary = "";
     let composing = false;
     let displaying = false;
     let switching = 0;
@@ -54,6 +55,10 @@ async function start(bridge, config) {
 
     // 消息经过固定槽发送，不拼接用于执行的 JavaScript。
     function send(kind, payload = {}) {
+        if (pages) {
+            if (kind === "viewport") payload = pages.absolute(payload);
+            if (kind === "changed" || kind === "flush_result") payload.index = session.index;
+        }
         const message = {kind, protocol_version, doc_uuid, editor_generation,
             edit_seq: session.edit_seq, ...payload};
         return new Promise(resolve => bridge.post(JSON.stringify(message), resolve));
@@ -67,14 +72,15 @@ async function start(bridge, config) {
     // 只上报真实变化。IR 对初始内容的规范化输出仅用于比较，不得替换未编辑原文。
     function capture() {
         if (!session.loaded || composing || displaying) return false;
-        const text = sourcePane.hidden ? ir.getValue() : area.value;
-        if (sourcePane.hidden && text === baseline) return true;
+        const value = sourcePane.hidden ? ir.getValue() : area.value;
+        if (sourcePane.hidden && value === baseline) return true;
+        const text = sourcePane.hidden ? value + boundary : value;
         if (text === session.markdown) return true;
         if (!validText(text) || !validPosition(text, position())) {
             notice.textContent = language.rejected;
             return false;
         }
-        if (sourcePane.hidden) baseline = text;
+        if (sourcePane.hidden) baseline = value;
         pushHistory(undo, {text: session.markdown, view: previousView || positions.get(sourcePane.hidden ? "ir" : "source")});
         previousView = null;
         redo.length = 0;
@@ -88,16 +94,18 @@ async function start(bridge, config) {
 
     // 发送当前序号的统计，事件不附带正文。
     function reportStatistics() {
-        send("statistics", statistics(session.markdown));
+        if (pages) pages.count();
+        else send("statistics", statistics(session.markdown));
     }
 
     // 原生输入和格式操作都经由同一条连续序号通道通知桌面。
     function publish(text) {
         session.markdown = text;
+        if (pages) session.parts[session.index] = text;
         session.edit_seq++;
         finder.clear();
         clearTimeout(statisticsTimer);
-        statisticsTimer = setTimeout(reportStatistics, 80);
+        statisticsTimer = setTimeout(reportStatistics, pages ? 300 : 80);
         outline.schedule();
         toolbar.get("undo").disabled = !undo.length;
         toolbar.get("redo").disabled = !redo.length;
@@ -123,7 +131,7 @@ async function start(bridge, config) {
     gutter.setAttribute("aria-hidden", "true");
     sourcePane.append(gutter);
     const codeBlocks = codePresentation({reader, pre, sourcePane, area, gutter, send, notice});
-    const outline = documentOutline({reader, pre, area, sourcePane, session, send});
+    let outline = documentOutline({reader, pre, area, sourcePane, session, send});
     const finder = documentFind({pre, area, sourcePane, lute: ir.vditor.lute, session, codeBlocks, send});
     document.getElementById("find").onclick = () => send("open_find");
 
@@ -208,7 +216,9 @@ async function start(bridge, config) {
                 if (next?.nodeType === Node.TEXT_NODE && next.data.startsWith(" ")) next.deleteData(0, 1);
             }
             baseline = ir.getValue();
-            fallback = baseline !== text && baseline !== text + "\n";
+            // 片段间空行属于原文。IR 规范化末尾换行时把分隔符单独保留。
+            boundary = pages && text === baseline + "\n" ? "\n" : "";
+            fallback = baseline + boundary !== text && baseline !== text + "\n";
         }
         useSource ||= fallback;
         if (useSource && area.value !== text) {
@@ -350,7 +360,36 @@ async function start(bridge, config) {
             return;
         }
         remember();
+        if (!useSource && session.protected && rendered.dataset.confirm !== session.index + ":" + seq) {
+            notice.textContent = "仅渲染当前段，其他段原文保留。再次点击即时渲染以继续。";
+            rendered.dataset.confirm = session.index + ":" + seq;
+            return;
+        }
+        delete rendered.dataset.confirm;
         present(useSource);
+    }
+
+    // 翻段后旧 DOM 选区不再适用，编辑历史按段隔离，避免把另一段原文写回当前段。
+    const histories = new Map();
+    let previousIndex = 0;
+    // 从对应段取回有界的撤销记录，切换本身不增加编辑序号。
+    function showSegment(source) {
+        histories.set(previousIndex, [undo.splice(0), redo.splice(0)]);
+        while (histories.size > 4) histories.delete(histories.keys().next().value);
+        previousIndex = session.index;
+        const saved = histories.get(session.index);
+        if (saved) {
+            undo.push(...saved[0]);
+            redo.push(...saved[1]);
+            histories.delete(session.index);
+        }
+        toolbar.get("undo").disabled = !undo.length;
+        toolbar.get("redo").disabled = !redo.length;
+        previousView = null;
+        positions.clear();
+        finder.clear();
+        positions.set(source ? "source" : "ir", {mode: source ? "source" : "ir", selection: [0, 0], scroll: 0});
+        present(source);
     }
 
     // 所有命令先校验版本、当前序号和精确的字段集合，再交给固定分支。
@@ -358,8 +397,18 @@ async function start(bridge, config) {
         const command = JSON.parse(raw);
         if (!accepts(command, session)) return;
         switch (command.kind) {
+            case "segment":
+                session.parts.push(command.markdown);
+                send("received", {index: command.index});
+                break;
+            case "assemble":
             case "load":
-                session.markdown = command.markdown;
+                if (command.kind === "assemble") {
+                    pages = outline = segmentedEditor({session, area, pre, ir, sourcePane, codeBlocks,
+                        send, capture, show: showSegment, notice});
+                    pages.load(command);
+                    previousIndex = session.index;
+                } else session.markdown = command.markdown;
                 if (command.viewport) positions.set(command.viewport.mode, command.viewport);
                 present(command.viewport?.mode === "source");
                 session.loaded = true;
@@ -398,7 +447,8 @@ async function start(bridge, config) {
             case "find":
                 if (command.action === "clear" || (capture() && command.edit_seq === session.edit_seq)) {
                     document.body.classList.toggle("finding", command.action !== "clear");
-                    finder.run(command);
+                    if (pages) pages.find(command);
+                    else finder.run(command);
                 }
                 break;
             case "goto_heading":

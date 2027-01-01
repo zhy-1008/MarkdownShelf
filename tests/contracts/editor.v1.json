@@ -6,6 +6,9 @@
   },
   "viewport": {"mode": "source", "selection": [2, 4], "scroll": 0},
   "body_limit": 1048576,
+  "segment": {"kind":"segment","index":0,"markdown":"甲📚\n"},
+  "received": {"kind":"received","index":0},
+  "assemble": {"kind":"assemble","protected":true,"viewport":{"mode":"source","selection":[1,3],"scroll":0}},
   "outline_text": "# 📚\n\n### 同名\n\n### 同名\n",
   "outline": {
     "kind": "outline_sync", "edit_seq": 1, "mode": "ir", "truncated": false,

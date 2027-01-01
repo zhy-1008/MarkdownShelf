@@ -62,7 +62,8 @@ class EditorView(QWebEngineView):
     # 在导航之前装好协议、拦截器和固定信道。校验失败不加载页面。
     def __init__(self, parent: QWidget, markdown: str = SAMPLE, *, doc_uuid: UUID | None = None,
                  generation: int = 1, logger: EventLogger | None = None,
-                 themes: ThemeManager | None = None, mode: str = "ir", selection=None, scroll: int = 0, managed=False):
+                 themes: ThemeManager | None = None, mode: str = "ir", selection=None, scroll: int = 0,
+                 managed=False, segments=None):
         super().__init__(parent)
         files = resources()
         self.profile = QWebEngineProfile()
@@ -94,7 +95,7 @@ class EditorView(QWebEngineView):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         channel = QWebChannel(page)
         self.bridge = EditorBridge(channel, doc_uuid or uuid4(), generation, markdown, logger, themes,
-                                   mode=mode, selection=selection, scroll=scroll, managed=managed)
+                                   mode=mode, selection=selection, scroll=scroll, managed=managed, segments=segments)
         self.bridge.copy_requested.connect(self._copy)
         channel.registerObject("editor", self.bridge)
         page.setWebChannel(channel)

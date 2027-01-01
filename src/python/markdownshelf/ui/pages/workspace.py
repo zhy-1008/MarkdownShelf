@@ -102,6 +102,12 @@ class DocumentTabs(QTabBar):
 class WorkspacePage(QWidget):
     # 正文与大纲之间的分隔器，状态栏跨越两栏，侧栏显隐不会改变它的宽度。
     splitter: QSplitter
+    # 原页面上方的独立进度行，大文档确认可编辑前始终可取消。
+    loading: QWidget
+    # 说明读取阶段与已确认的分段数。
+    progress: object
+    # 取消当前文档的打开，不影响其它后台任务。
+    cancel_open: Button
     # 当前页的查找输入与计数。
     find: FindBar
     # Qt 页面栈保留后台编辑器及撤销历史。
@@ -187,6 +193,15 @@ class WorkspacePage(QWidget):
         row.insertWidget(3, new)
         shell.editor_page, shell.editor_details = self, self.sidebar
         shell.pages.addWidget(self)
+        self.loading = bar(self.tr("打开文档"))
+        self.loading.setProperty("panel", "side")
+        self.progress = label("", "muted")
+        self.cancel_open = Button(self.tr("取消打开"), "flat", "close")
+        self.loading.layout().addWidget(self.progress, 1)
+        self.loading.layout().addWidget(self.cancel_open)
+        stack = shell.pages.parentWidget().layout()
+        stack.insertWidget(stack.indexOf(shell.pages), self.loading)
+        self.loading.hide()
 
     # 仅更新当前页显示，不用全局任务的临时状态推断是否已经落盘。
     def status(self, text, failed, bridge, tokens, busy):
@@ -199,6 +214,8 @@ class WorkspacePage(QWidget):
         self.counts.setText(stats)
         self.counts.setAccessibleName(stats)
         mode = self.tr("即时渲染") if bridge.mode == "ir" else self.tr("Markdown 源码")
+        if bridge.mode == "source" and bridge.segments and bridge.segments.protected:
+            mode = self.tr("受保护源码")
         self.mode.setText(mode if bridge.loaded else self.tr("载入中…"))
         self.mode.setAccessibleName(self.tr("当前模式，{}，点击切换").format(self.mode.text()))
         self.mode.setEnabled(bridge.loaded)

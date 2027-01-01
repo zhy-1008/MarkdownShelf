@@ -56,8 +56,18 @@ function accepts(command, session) {
         || !Number.isSafeInteger(command.edit_seq) || command.edit_seq < 0
         || (command.kind !== "set_theme" && command.edit_seq !== session.edit_seq)
         || command.edit_seq > session.edit_seq) return false;
+    if (command.kind === "segment") {
+        return !session.loaded && command.edit_seq === 0 && exact(command, [...common, "index", "markdown"])
+            && Number.isSafeInteger(command.index) && command.index === session.parts.length
+            && validText(command.markdown) && command.markdown.length > 0;
+    }
+    if (command.kind === "assemble") {
+        return !session.loaded && command.edit_seq === 0 && session.parts.length > 0
+            && exact(command, [...common, "viewport", "protected"]) && typeof command.protected === "boolean"
+            && validViewport(command.viewport, session.parts.join(""));
+    }
     if (command.kind === "load") {
-        return !session.loaded && command.edit_seq === 0 && validText(command.markdown)
+        return !session.loaded && !session.parts?.length && command.edit_seq === 0 && validText(command.markdown)
             && (exact(command, [...common, "markdown"]) || (exact(command, [...common, "markdown", "viewport"])
                 && validViewport(command.viewport, command.markdown)));
     }

@@ -1,8 +1,8 @@
 "use strict";
 
 // 只扫描当前 Markdown 原文。一个汉字计一字，其他连续字母或数字计一词，组合标记延续原词。
-function statistics(text) {
-    let words = 0, characters = 0, lines = 1, inWord = false;
+function statistics(text, state = {}) {
+    let {words = 0, characters = 0, lines = 1, inWord = false} = state;
     for (const point of text) {
         characters++;
         if (point === "\n") lines++;
@@ -16,6 +16,7 @@ function statistics(text) {
             inWord = false;
         }
     }
+    state.inWord = inWord;
     return {words, characters, lines};
 }
 

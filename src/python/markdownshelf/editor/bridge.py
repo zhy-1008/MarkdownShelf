@@ -1,6 +1,7 @@
 import json
 from dataclasses import dataclass
 from ..i18n import web_language
+from .segments import Segments
 from .links import browser_url, document_key
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from ..ui.theme.web_theme_adapter import WebThemeAdapter
 from ..app.diagnostics import EventLogger, new_operation_id
 
 
-# 样机单次正文上限，按 UTF-8 原文计。大文档分段传输由后续编辑器实现。
+# 单次载入、替换或刷新的一段正文上限，按 UTF-8 原文计。
 MAX_BODY = 1_048_576
 # 防止异常 JSON 在解析前消耗无界内存，给控制字符转义和信封留出空间。
 MAX_MESSAGE = MAX_BODY * 6 + 1024
@@ -163,8 +164,23 @@ class EditorBridge(QObject):
     _config: str
     # 仅在页面首次就绪后接受编辑。
     ready: bool
-    # 当前已验证缓冲，关闭后由页面释放。
-    markdown: str
+    # 分段时仅在完整正文的消费者读取后缓存，编辑使缓存失效。
+    _markdown: str | None
+    # 每页的原文片段，不分段时为空。
+    segments: Segments | None
+    # 已下发的段数，每次只允许确认最新段。
+    delivered = 0
+    # 所有分段都已由当前页面确认。
+    assembled = False
+    # 当前段号和总段数，用于加载期间的取消界面。
+    progress = Signal(int, int)
+
+    # 保存、草稿与全文校验取同一序号的原文，不让分段成为写入单位。
+    @property
+    def markdown(self):
+        if self._markdown is None:
+            self._markdown = "".join(self.segments.parts)
+        return self._markdown
     # 已接收的连续编辑序号，初始化和切换不递增。
     edit_seq: int
     # 已由正式写入回执确认的最后序号，草稿和刷新均不改变此值。
@@ -191,11 +207,11 @@ class EditorBridge(QObject):
     # 每个页面只载入一次给定初始缓冲，身份、版本和长度无效时拒绝构造。
     def __init__(self, parent: QObject, doc_uuid: UUID, generation: int, markdown: str,
                  logger: EventLogger | None = None, themes: ThemeManager | None = None, *,
-                 mode: str = "ir", selection=None, scroll: int = 0, managed=False):
+                 mode: str = "ir", selection=None, scroll: int = 0, managed=False, segments=None):
         super().__init__(parent)
         if (
             not isinstance(doc_uuid, UUID) or type(generation) is not int
-            or not 1 <= generation <= MAX_INT or not _valid_body(markdown)
+            or not 1 <= generation <= MAX_INT or (segments is None and not _valid_body(markdown))
         ):
             raise ValueError("editor.invalid_load")
         self.viewport = dict(mode=mode, selection=selection, scroll=scroll)
@@ -210,7 +226,7 @@ class EditorBridge(QObject):
             language["session"] = self.tr("本地文档")
         self._config = json.dumps({**self._identity, "language": language})
         self.ready = self._closed = False
-        self.markdown = markdown
+        self.segments, self._markdown = segments, markdown
         self.edit_seq = self.saved_seq = self._request = 0
         self._pending = self.flushed = None
         self._theme = themes.current if themes else snapshot("light", 1)
@@ -341,6 +357,17 @@ class EditorBridge(QObject):
         except (ValueError, TypeError, KeyError, RecursionError):
             return False
 
+    # 按应答推进一段。网页只能确认顺序编号，不能按任意参数读取文件。
+    def _deliver(self):
+        parts = self.segments.parts
+        if self.delivered == len(parts):
+            self.assembled = True
+            self._send("assemble", viewport=self.viewport, protected=self.segments.protected)
+        else:
+            index = self.delivered
+            self.delivered += 1
+            self._send("segment", index=index, markdown=parts[index])
+
     # 逐种检查事件的准确键集合、序号及关联请求。拒绝未知操作与过期回包。
     def _accept(self, event: dict) -> bool:
         for key, expected in self._identity.items():
@@ -356,10 +383,21 @@ class EditorBridge(QObject):
             self.ready = True
             # 阅读位置是排版后的像素值，必须先下发实际字号、行高再进行首次布局。
             self.apply_theme(self._theme)
-            self._send("load", markdown=self.markdown, viewport=self.viewport)
+            if self.segments:
+                self._deliver()
+            else:
+                self._send("load", markdown=self.markdown, viewport=self.viewport)
             return True
         if not self.ready:
             return False
+        if self.segments and not self.assembled:
+            if (kind != "received" or event.keys() != {"index"} or type(event["index"]) is not int
+                    or event["index"] != self.delivered - 1):
+                return False
+            self.progress.emit(self.delivered, len(self.segments.parts))
+            if not self._closed:
+                self._deliver()
+            return True
         if kind == "theme_applied" and event.keys() == {"generation"}:
             generation = event["generation"]
             if type(generation) is int and self.theme_applied < generation == self._theme_generation:
@@ -422,7 +460,7 @@ class EditorBridge(QObject):
             request, mode, current, total = (event[k] for k in ("request_id", "mode", "current", "total"))
             if (type(request) is not int or self._finding != (request, mode, seq) or mode != self.mode
                     or type(current) is not int or type(total) is not int or type(event["omitted"]) is not bool
-                    or not 0 <= current <= total <= MAX_BODY * 2 or bool(current) != bool(total)):
+                    or not 0 <= current <= total <= max(MAX_BODY, len(self.markdown)) * 2 or bool(current) != bool(total)):
                 return False
             self._finding = None
             self.found.emit(current, total, event["omitted"])
@@ -460,18 +498,33 @@ class EditorBridge(QObject):
                 return False
         elif kind != "changed":
             return False
+        if self.segments:
+            index = event.pop("index")
+            if type(index) is not int or not 0 <= index < len(self.segments.parts):
+                return False
+            previous = self.segments.parts[index]
+        else:
+            previous = self.markdown
         if event.keys() != {"markdown", "position"}:
             return False
         text, position = event["markdown"], event["position"]
         if not _valid_body(text) or not _valid_position(text, position):
             return False
         if kind == "changed":
-            if text == self.markdown:
+            if text == previous:
                 return False
-            self.markdown, self.edit_seq = text, seq
+            if self.segments:
+                self.segments.parts[index] = text
+                self._markdown = None
+            else:
+                self._markdown = text
+            self.edit_seq = seq
             self.counts = None
             self.flushed = None
-        elif text == self.markdown:
+        elif text == previous:
+            if self.segments and position:
+                offset = self.segments.offset(index)
+                position = [offset + n for n in position]
             self.flushed = (request, seq, position)
         else:
             return False

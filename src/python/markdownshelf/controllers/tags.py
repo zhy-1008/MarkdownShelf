@@ -48,7 +48,7 @@ class TagController(QObject):
     def show(self):
         if not self.shelf.workspace.leave():
             return
-        self.shelf.workspace.intent += 1
+        self.shelf.workspace.invalidate()
         shell = self.shelf.page
         shell.pages.setCurrentWidget(self.page)
         shell.switches[1].setEnabled(False)
