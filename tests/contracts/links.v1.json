@@ -1,0 +1,6 @@
+{
+  "valid": "shelf://document/12345678-1234-1234-1234-123456789abc#%E7%AB%A0",
+  "invalid": ["shelf://document/abc", "shelf://document/00000000-0000-0000-0000-000000000000",
+              "shelf://document/12345678-1234-1234-1234-123456789abc?next=x",
+              "shelf://document/12345678-1234-1234-1234-123456789abc#bad%xx"]
+}

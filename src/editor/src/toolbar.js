@@ -11,6 +11,7 @@ const toolPaths = {
     code: "m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
     table: "M3 4h18v16H3ZM3 9h18M3 14h18M9 9v11m6-11v11",
     image: "M3 4h18v16H3ZM3 16l5-5 5 5 3-3 5 5M16 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0",
+    document: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
     line: "M3 12h18",
 };
 
@@ -37,7 +38,7 @@ function makeToolbar(run, focus) {
         [["bold", i.bold, "Ctrl+B", "B"], ["italic", i.italic, "", "I"], ["strike", i.strike, "", "S"]],
         [["ul", i.list], ["ol", i["ordered-list"]], ["task", i.check], ["quote", "增加一级引用"]],
         [["inline", i["inline-code"], "", "`x`"], ["code", i.code], ["table", i.table],
-            ["image", "插入本地图片"], ["more", i.more, "", "···"]],
+            ["document", "插入内部链接"], ["image", "插入本地图片"], ["more", i.more, "", "···"]],
     ];
 
     // 关闭弹层同时恢复展开状态，页面缩放和外部点击不遗留浮层。

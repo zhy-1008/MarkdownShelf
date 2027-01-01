@@ -57,7 +57,8 @@ section.vditor { border: none; }
 .vditor .vditor-reset pre, .vditor .vditor-reset code { background: var(--code); color: var(--link); }
 .vditor .hljs-keyword { color: var(--keyword); }
 .vditor .hljs-string { color: var(--string); }
-.vditor .vditor-reset a { color: var(--link); }
+.vditor .vditor-reset a, #ir .vditor-ir__link { color: var(--link); cursor: pointer; }
+#ir .vditor-ir__link:hover { text-decoration: underline; }
 ::selection { color: var(--text); background-color: var(--selected); }
 #source { position: relative; overflow: hidden; }
 #source textarea.vditor-sv, #source pre.source-colors {

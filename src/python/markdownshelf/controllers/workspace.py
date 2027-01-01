@@ -5,12 +5,13 @@ from uuid import UUID
 from PySide6.QtCore import QEventLoop, QObject, QSignalBlocker, QTimer
 from PySide6.QtGui import QGuiApplication, QShortcut
 
-from _markdownshelf_core import EditToken, LibraryError
+from _markdownshelf_core import EditToken, LibraryError, ListQuery
 
 from ..editor.bridge import MAX_BODY, valid_view
 from ..editor.view import EditorView
 from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
+from ..ui.components.links import DocumentPicker
 from ..ui.theme.tokens import METRICS as M
 from .saving import SaveSession
 from .images import Images
@@ -30,6 +31,8 @@ class Tab:
     save: SaveSession | None = None
     # 按此文档的标题序号记录折叠分支，独立于其他标签页。
     collapsed: set[int] = field(default_factory=set)
+    # 仅在内存中保存最近一次有效内部跳转的来源，关闭来源后清除。
+    origin: str | None = None
 
 
 # 旧工作区仅可提供规范 UUID 和视口，不接受正文或任意构造参数。
@@ -306,8 +309,50 @@ class Workspace(QObject):
                 else:
                     save.commit("manual")
 
+    # 在工作线程分批读取全部活跃标题。选择器仅持有显示字段，不复制正文。
+    def choose_document(self, tab):
+        if not tab.view.isVisible() or self.waiting:
+            return
+        docs, seq = self.shelf.docs, tab.view.bridge.edit_seq
+
+        # 分页游标自带版本，变化时拒绝组装不一致的清单。
+        def read():
+            rows, cursor = [], None
+            while True:
+                page = docs.list(ListQuery(page_size=200, cursor=cursor))
+                rows.extend((d.uuid, d.title, d.category.name if d.category else "") for d in page.items)
+                cursor = page.cursor
+                if not cursor:
+                    return rows
+
+        # 选择期间变更过的页签不能接收旧目标。
+        def choose(items):
+            if self.tabs.get(tab.item.uuid) is not tab or not tab.view.isVisible():
+                return
+            dialog = DocumentPicker(self.shelf.window, items)
+            result = dialog.selected() if dialog.exec() else None
+            dialog.deleteLater()
+            if result and self.tabs.get(tab.item.uuid) is tab and tab.view.isVisible():
+                bridge = tab.view.bridge
+                if bridge.edit_seq != seq or not bridge.insert_document(*result):
+                    self.shelf.window.statusBar().showMessage(self.tr("内容已更新，请重新插入链接。"))
+            if self.tabs.get(tab.item.uuid) is tab:
+                tab.view.setFocus()
+
+        self.shelf.submit(self.tr("读取文档标题"), read, choose, failed=lambda _:
+            self.shelf.window.statusBar().showMessage(self.tr("标题列表已变化或无法读取，请重试。")))
+
+    # 仅接受当前页面的内部链接，失效或已回收目标不能激活旧缓存。
+    def follow(self, tab, target):
+        if self.active() and self.tabs.get(self.current) is tab and not self.waiting:
+            self.open(target, self.invalid_link, origin=self.current)
+
+    # 无效协议和不存在的目标均保留原页，不显示原始地址。
+    def invalid_link(self, error=None):
+        self.shelf.window.statusBar().showMessage(self.tr("链接已失效，目标不存在或不可用。"))
+
     # 所有入口使用同一文档标识。先核对有效文档，再决定复用或新建。
-    def open(self, key, failed=None):
+    def open(self, key, failed=None, *, origin=None):
         if not key or self.waiting or self.shelf.closed:
             return
         if not self.restored:
@@ -330,8 +375,10 @@ class Workspace(QObject):
         def show(item):
             if number != self.intent or self.waiting:
                 return
+            if origin and (origin != self.current or not self.active()):
+                return
             if existing and existing.view:
-                self.activate(key)
+                self.activate(key, origin)
                 return
             if len(item.body_md.encode()) > MAX_BODY:
                 self.shelf.window.statusBar().showMessage(self.tr("当前编辑器仅支持 1 MiB 以内的正文，原文档未改变。"))
@@ -356,12 +403,15 @@ class Workspace(QObject):
             view.bridge.outline_changed.connect(lambda: self.outline(key, view))
             view.bridge.open_find.connect(lambda: self.find(view))
             tab = self.tabs[key]
+            view.bridge.choose_document.connect(lambda: self.choose_document(tab))
+            view.bridge.document_requested.connect(lambda target: self.follow(tab, target))
+            view.bridge.invalid_link.connect(self.invalid_link)
             view.bridge.choose_image.connect(lambda: self.images.choose(tab))
             view.image_input.connect(lambda source: self.images.insert(tab, source))
             view._handler.image_requested.connect(lambda uid, job: self.images.load(tab, uid, job))
             if not existing:
                 self.page.tabs.add(item)
-            self.display(key)
+            self.display(key, origin)
 
         # 搜索页面可按原请求号决定是否刷新无效目标。
         def rejected(error):
@@ -373,15 +423,17 @@ class Workspace(QObject):
         self.shelf.submit(self.tr("打开文档"), lambda: docs.get(key), show, failed=rejected)
 
     # 同一标签重新聚焦时复用页面和未保存缓冲。
-    def activate(self, key):
+    def activate(self, key, origin=None):
         if key == self.current or self.leave():
-            self.display(key)
+            self.display(key, origin)
         else:
             self.sync()
 
     # 确认工作区已切换后再更新阅读时间，属性浏览和后台恢复都不计入。
-    def display(self, key):
+    def display(self, key, origin=None):
         shelf, tab = self.shelf, self.tabs[key]
+        if origin and origin != key and origin in self.tabs:
+            tab.origin = origin
         if self.current != key:
             self.page.find.detach()
         self.current = key
@@ -521,6 +573,10 @@ class Workspace(QObject):
             return
         self.intent += 1
         previous = list(self.tabs)
+        origin = self.tabs[self.current].origin if self.current in keys else None
+        for tab in self.tabs.values():
+            if tab.origin in keys:
+                tab.origin = None
         index = previous.index(self.current) if self.current in previous else 0
         with QSignalBlocker(self.page.tabs):
             for key in reversed(keys):
@@ -538,11 +594,18 @@ class Workspace(QObject):
             self.current = None
             if visible:
                 neighbors = previous[index + 1:] + previous[:index][::-1]
-                replacement = next((k for k in neighbors if k in self.tabs), None)
-                if replacement:
-                    self.open(replacement)
+                # 来源可能在打开后失效。重新读取确认它仍活跃，否则回退到普通相邻页。
+                def fallback(error=None):
+                    replacement = next((k for k in neighbors if k in self.tabs and k != origin), None)
+                    if replacement:
+                        self.open(replacement)
+                    else:
+                        self.shelf.home()
+
+                if origin in self.tabs:
+                    self.open(origin, fallback)
                 else:
-                    self.shelf.home()
+                    fallback()
         self.sync()
 
     # 关窗时先追平在途输入，再检查所有后台标签。

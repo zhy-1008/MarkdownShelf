@@ -1,6 +1,7 @@
 import json
 from dataclasses import dataclass
 from ..i18n import web_language
+from .links import document_key
 from uuid import UUID
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -104,6 +105,12 @@ def decode_headings(rows, text):
 
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
+    # 触发当前文档的标题选择器。
+    choose_document = Signal()
+    # 仅传递已确认的目标 UUID，不把原链接当成文件路径。
+    document_requested = Signal(str)
+    # 当前链接无效，工作区显示统一错误。
+    invalid_link = Signal()
     # 图片按钮只提出意图，文件选择由 Qt 完成。
     choose_image = Signal()
     # 仅由当前编辑器请求打开窗口内的查找面板。
@@ -244,6 +251,15 @@ class EditorBridge(QObject):
         self._send("goto_heading", heading_id=index, offset=self.headings[index].offset)
         return True
 
+    # 只允许绑定实际目标的非空显示文字，Web 端负责 Markdown 转义。
+    def insert_document(self, key, title):
+        uri = f"shelf://document/{key}"
+        if (self._closed or not self.loaded or document_key(uri) != key or not _valid_body(title)
+                or not title.strip() or len(title.encode("utf-16-le")) > 8192):
+            return False
+        self._send("insert_document", uri=uri, title=title)
+        return True
+
     # 只允许核心返回的规范地址，路径、扩展参数和无效 UUID 均拒绝。
     def insert_image(self, uri):
         try:
@@ -331,6 +347,19 @@ class EditorBridge(QObject):
                 self._finding = None
                 self.mode_changed.emit()
             return True
+        if kind == "choose_document" and not event and self.loaded:
+            self.choose_document.emit()
+            return True
+        if kind == "link_clicked" and event.keys() == {"uri"} and self.loaded:
+            uri = event["uri"]
+            if not isinstance(uri, str) or not uri or len(uri) > 2048 or uri not in self.markdown:
+                return False
+            target = document_key(uri)
+            if target:
+                self.document_requested.emit(target)
+                return True
+            self.invalid_link.emit()
+            return False
         if kind == "choose_image" and not event and self.loaded:
             self.choose_image.emit()
             return True

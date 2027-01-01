@@ -67,6 +67,10 @@ function accepts(command, session) {
         case "flush":
             return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
                 && command.request_id > session.request;
+        case "insert_document":
+            return exact(command, [...common, "uri", "title"]) && typeof command.uri === "string"
+                && command.uri.startsWith("shelf://document/") && UUID_PATTERN.test(command.uri.slice(17))
+                && validText(command.title) && !!command.title.trim() && command.title.length <= 4096;
         case "insert_image":
             return exact(command, [...common, "uri"]) && typeof command.uri === "string"
                 && command.uri.startsWith("shelf-asset://") && UUID_PATTERN.test(command.uri.slice(14));

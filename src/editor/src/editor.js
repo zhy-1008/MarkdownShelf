@@ -292,6 +292,10 @@ async function start(bridge, config) {
         }
         const range = view.mode === "ir"
             ? sourceSelection(pre, current.text, ir.vditor.lute, view.selection) : view.selection;
+        if (command === "document") {
+            send("choose_document");
+            return;
+        }
         if (command === "image") {
             send("choose_image");
             return;
@@ -355,6 +359,9 @@ async function start(bridge, config) {
                     send("flush_result", {request_id: command.request_id,
                         markdown: session.markdown, position: position()});
                 }
+                break;
+            case "insert_document":
+                execute("insert", "[" + linkLabel(command.title) + "](" + command.uri + ")");
                 break;
             case "insert_image":
                 execute("insert", "![图片](" + command.uri + ")");
@@ -447,9 +454,11 @@ async function start(bridge, config) {
         event.stopImmediatePropagation();
     }, true);
     document.addEventListener("click", event => {
-        if (event.target.closest("a")) {
+        const uri = clickedLink(event, pre, area);
+        if (uri || event.target.closest("a")) {
             event.preventDefault();
             event.stopImmediatePropagation();
+            if (uri && capture()) send("link_clicked", {uri});
         }
     }, true);
     // 失败占位不写入正文属性，保留原始替代文字与地址。
