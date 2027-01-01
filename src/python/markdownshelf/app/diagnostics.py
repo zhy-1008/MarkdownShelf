@@ -75,6 +75,11 @@ class EventLogger:
         self._directory = directory
         self.set_level(level)
 
+    # 只向本地设置控制器提供实际写入目录，故障时不推测替代路径。
+    @property
+    def directory(self):
+        return self._directory
+
     # 更新后续事件使用的阈值。拒绝整数和任意字符串，保留原有配置。
     def set_level(self, level: Level) -> None:
         if type(level) is not Level:

@@ -81,6 +81,8 @@ class Navigation(QFrame):
     buttons: dict
     # 标签行所在的可替换区域。
     tags: QScrollArea
+    # 由当前库窗口打开设置页面。
+    settings: Button
     # 管理入口由标签管理功能接入。
     manage_button: Button
     # 当前主题服务用于图标着色。
@@ -121,10 +123,11 @@ class Navigation(QFrame):
         self.tags.setWidgetResizable(True)
         self.tags.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(self.tags, 2)
-        for title in (self.tr("回收站"), self.tr("设置")):
-            button = Button(title, "nav")
-            button.setEnabled(False)
-            layout.addWidget(button)
+        trash = Button(self.tr("回收站"), "nav")
+        trash.setEnabled(False)
+        layout.addWidget(trash)
+        self.settings = Button(self.tr("设置"), "nav", "settings")
+        layout.addWidget(self.settings)
         themes.theme_changed.connect(self._icons)
 
     # 新增导航项只发送不可变的查询范围。

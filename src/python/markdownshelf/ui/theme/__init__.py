@@ -16,6 +16,10 @@ class ThemeManager(QObject):
     warning = Signal()
     # 同一份全局配置中的保存策略随跨窗口变更一起发布。
     autosave_changed = Signal(bool)
+    # 全局字段完成原子替换后的只读通知，窗口几何不会随通知移动。
+    preferences_changed = Signal(object)
+    # 最近一次成功读取的配置快照，写入时仍须在锁内重新读盘。
+    preferences: dict
     # 最近一次读取的正式自动保存开关。
     autosave = True
     # 当前完整主题，首次读取失败时为本地浅色。
@@ -33,6 +37,7 @@ class ThemeManager(QObject):
     def __init__(self, parent: QObject, file: Path | None, logger: EventLogger | None = None):
         super().__init__(parent)
         self.file, self.logger = file, logger
+        self.preferences = {}
         self._watch = QFileSystemWatcher(self)
         self._delay = QTimer(self, singleShot=True, interval=60)
         self._delay.timeout.connect(self.reload)
@@ -63,31 +68,47 @@ class ThemeManager(QObject):
         self.current = theme
         self.theme_changed.emit(theme)
 
+    # 一次只提交调用者修改的字段。失败向上报告，界面据上次成功快照恢复控件。
+    def update(self, **changes):
+        if not self.file:
+            raise OSError("config.unavailable")
+        self._publish(configuration(self.file, **changes))
+
+    # 先更新全局策略，再通知观察者。重复目录通知不重启已有保存计时器。
+    def _publish(self, data):
+        previous = self.preferences
+        self.preferences = data
+        enabled = data.get("autosave", True)
+        if self.autosave != enabled:
+            self.autosave = enabled
+            self.autosave_changed.emit(enabled)
+        self._apply(data.get("theme", "light"))
+        if data != previous:
+            self.preferences_changed.emit(data)
+
     # 短时竞争稍后重试，坏配置不在现场覆盖，按完整默认值回退。
     def reload(self) -> None:
         try:
             data = configuration(self.file) if self.file else {}
-            name = data.get("theme", "light")
-            enabled = data.get("autosave") is not False
-            if self.autosave != enabled:
-                self.autosave = enabled
-                self.autosave_changed.emit(enabled)
         except TimeoutError:
             self._delay.start()
             if hasattr(self, "current"):
                 return
-            name = "light"
-        except OSError:
+            data = {}
+        except OSError as error:
             self._warn()
-            name = "light"
-        self._apply(name)
+            if str(error) != "config.broken" and hasattr(self, "current"):
+                return
+            data = {}
+        self._publish(data)
 
     # 先合并全局配置，再发布；只读环境仍允许临时切换并提示。
     def toggle(self) -> None:
         name = "dark" if self.current.theme_id == "light" else "light"
         if self.file:
             try:
-                configuration(self.file, theme=name)
+                self.update(theme=name)
+                return
             except OSError:
                 self._warn()
         self._apply(name)

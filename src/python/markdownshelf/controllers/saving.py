@@ -54,7 +54,7 @@ class SaveSession(QObject):
         self.leases = set()
         self.images_used = "shelf-asset://" in bridge.markdown
         self.pending, self.writing, self.failure = deque(), None, ""
-        self.timer = QTimer(self, singleShot=True, interval=10_000)
+        self.timer = QTimer(self, singleShot=True, interval=workspace.themes.preferences.get("autosave_seconds", 10) * 1000)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.automatic)
         self.protected, self.drafting, self.again, self.draft_error = 0, None, False, ""

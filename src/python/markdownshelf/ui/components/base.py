@@ -13,6 +13,9 @@ from ..theme.tokens import METRICS as M
 # 以 24 像素视框绘制本地线性图标，不依赖系统图标主题或网络。
 _PATHS = {
     "plus": "M5 12h14 M12 5v14",
+    "settings": "M9 4l1-2h4l1 2 3 2 2 .2 2 4-2 2v2l1 2-2 3-3-.1-2 3h-4l-2-3-3 .1-2-3 1-2v-2l-2-2 2-4L6 6ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+    "keyboard": "M3 5h18v14H3ZM6 9h1m3 0h1m3 0h1m3 0h.2M6 12h1m3 0h1m3 0h1m3 0h.2M8 15h8",
+    "info": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.3",
     "saved": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
     "warning": "M12 3 2 21h20ZM12 9v5m0 3v1",
     "pending": "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0",

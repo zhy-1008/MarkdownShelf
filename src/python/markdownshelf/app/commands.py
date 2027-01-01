@@ -95,6 +95,10 @@ class Commands(QObject):
     # 原生输入框使用 returnPressed，编辑器查找图标通过同名命令进入。
     def invoke(self, name):
         if name in self.handlers and not (self.shelf and (self.shelf.closed or self.shelf.workspace.waiting)):
+            if self.shelf and self.shelf.page.outer.isHidden() and name not in ("fullscreen", "open"):
+                self.shelf.preferences.back()
+                if name == "home":
+                    return
             self.handlers[name]()
 
     # 退出全屏时保留进入前的窗口状态。
@@ -120,7 +124,7 @@ class Commands(QObject):
             return False
         ws = self.shelf.workspace
         if scope == "editor":
-            return ws.active()
+            return ws.active() and not self.shelf.page.outer.isHidden()
         if scope == "panel":
             panel = ws.page.find
             return panel.isVisible() and (panel is widget or panel.isAncestorOf(widget))

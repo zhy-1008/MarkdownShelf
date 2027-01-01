@@ -19,6 +19,7 @@ from ..ui.components.forms import ask_name, confirm
 from .tags import TagController
 from .search import SearchController
 from .workspace import Workspace
+from .settings import Settings
 from ..ui.theme.tokens import METRICS as M
 
 
@@ -45,6 +46,10 @@ class ShelfController(QObject):
     docs: Document
     # 分类和标签服务。
     taxonomy: Taxonomy
+    # 设置页控制器，视图按首次打开创建。
+    preferences: Settings
+    # 初始或已明确保存的侧栏字段，避免关闭时覆盖别的窗口的新偏好。
+    initial_sides: dict
     # 库级偏好服务。
     settings: LibrarySettings
     # 会话的不变身份。
@@ -146,20 +151,18 @@ class ShelfController(QObject):
         page.details.favorite.connect(self.favorite)
         page.create_requested.connect(self.create)
         page.sort_requested.connect(self.sort)
-        self._restore()
+        window.restore_window(themes)
+        self._restore(themes.preferences)
         self.tag_manager = TagController(self)
         self.search = SearchController(self, session, themes)
         self.workspace = Workspace(self, themes)
+        self.preferences = Settings(self, themes, session.info)
         window.commands.attach(self)
         self.refresh_navigation()
 
     # 状态只接受有界尺寸、枚举及有效实体，配置损坏不影响业务内容。
-    def _restore(self):
+    def _restore(self, data):
         page = self.page
-        try:
-            data = configuration(self.config) if self.config else {}
-        except OSError:
-            data = {}
         try:
             self.initial = json.loads(self.settings.get_shelf_state())
         except (LibraryError, ValueError, RecursionError):
@@ -178,12 +181,18 @@ class ShelfController(QObject):
             split.setSizes([width, rest] if i == 0 else [rest, width])
             pane.setVisible(data.get(side + "_visible", i == 0) is True)
             split.splitterMoved.connect(lambda *args: self._remember_widths())
+        self.initial_sides = self._sides()
+
+    # 只采集布局状态，不把隐藏时的零宽度或临时窗口尺寸写入全局配置。
+    def _sides(self):
+        return dict(left_width=self.widths[0], right_width=self.widths[1],
+                    left_visible=not self.page.nav.isHidden(), right_visible=not self.page.details.isHidden())
 
     # 隐藏时不把宽度覆盖为零。
     def _remember_widths(self):
         for i, pane in enumerate((self.page.nav, self.page.details)):
             if pane.isVisible() and pane.width() > 0:
-                self.widths[i] = pane.width()
+                self.widths[i] = max(180, min(pane.width(), 600))
 
     # 关窗时保存已发布的状态，保留其他窗口同时写入的配置和分类排序。
     def close(self):
@@ -193,14 +202,13 @@ class ShelfController(QObject):
         self.workspace.shutdown()
         self.pending.clear()
         self._remember_widths()
-        page = self.page
         state = self.snapshot()
         try:
             if self.model.epoch >= 0:
                 self.settings.set_shelf_state(json.dumps(state))
-            if self.config:
-                configuration(self.config, left_width=self.widths[0], right_width=self.widths[1],
-                              left_visible=not page.nav.isHidden(), right_visible=not page.details.isHidden())
+            changed = {key: value for key, value in self._sides().items() if value != self.initial_sides[key]}
+            if self.config and changed:
+                configuration(self.config, **changed)
         except (LibraryError, OSError):
             self.window.statusBar().showMessage(self.tr("书架布局保存失败。"))
 

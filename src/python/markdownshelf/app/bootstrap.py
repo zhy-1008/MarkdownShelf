@@ -42,11 +42,13 @@ def main() -> int:
         config = None
     window = create_window(executable, op_id)
     themes = ThemeManager(app, config, window.logger)
-    themes.warning.connect(lambda: window.statusBar().showMessage(window.tr("外观配置不可用，请检查目录权限。")))
+    themes.warning.connect(lambda: window.statusBar().showMessage(window.tr("全局设置不可用，请检查配置和目录权限。")))
     smoke = "--smoke-test" in sys.argv
     navigation = Libraries(window, executable, themes) if not probe else None
     if navigation:
         window.resize(1280, 800)
+        if not smoke:
+            window.restore_window(themes)
         navigation.start(sys.argv)
         if navigation.forwarded:
             if window.logger:

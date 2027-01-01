@@ -10,7 +10,6 @@ from _markdownshelf_core import EditToken, LibraryError, ListQuery
 from ..editor.bridge import valid_view
 from ..editor.segments import Segments
 from ..editor.view import EditorView
-from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
 from ..ui.components.links import DocumentPicker, ExternalLink
 from ..ui.theme.tokens import METRICS as M
@@ -37,7 +36,7 @@ class Tab:
 
 
 # 旧工作区仅可提供规范 UUID 和视口，不接受正文或任意构造参数。
-def decode_workspace(raw):
+def decode_workspace(raw, defaults=None):
     data = json.loads(raw)
     if not isinstance(data, dict) or not isinstance(data.get("tabs", []), list):
         raise ValueError("workspace.invalid")
@@ -55,10 +54,12 @@ def decode_workspace(raw):
         collapsed = {i for i in folded if type(i) is int and 0 <= i < 4096} if isinstance(folded, list) else set()
         tabs.setdefault(key, (row.get("viewport"), collapsed))
     active = data.get("active")
-    width = data.get("right_width")
+    defaults = defaults or {}
+    width = data.get("right_width", defaults.get("right_width"))
     if type(width) is not int or not M["leftWidth"] <= width <= 600:
         width = M["leftWidth"]
-    side = (data.get("details") is True, data.get("right_visible") is not False, width)
+    visible = data.get("right_visible", defaults.get("right_visible", True))
+    side = (data.get("details") is True, visible is not False, width)
     return tabs, active if isinstance(active, str) else None, side
 
 
@@ -94,7 +95,7 @@ class Workspace(QObject):
     waiting: bool
     # 已加载元数据对应的最后一次选择版本。
     epoch: int
-    # 是否在静默十秒或离开页面时提交正式正文。
+    # 是否在防抖到期或离开页面时提交正式正文。
     autosave: bool
     # 在按旧布局激活文档前优先处理异常退出时保留的草稿。
     recovery: Recovery
@@ -126,6 +127,7 @@ class Workspace(QObject):
         themes.theme_changed.connect(self.refresh_status)
         shelf.page.pages.currentChanged.connect(self.page_changed)
         themes.autosave_changed.connect(self._policy)
+        themes.preferences_changed.connect(self._interval)
         self.page.retry.clicked.connect(lambda: self.manual(retry=True))
         self.page.outline.jump.connect(self.jump)
         self.page.splitter.splitterMoved.connect(self._width)
@@ -170,12 +172,13 @@ class Workspace(QObject):
             return
         self.started = True
         docs, settings, number = shelf.docs, shelf.settings, self.intent
+        defaults = self.themes.preferences
 
         # 恢复仅按 UUID 批量读摘要，正文在真正激活时读取。
         def read():
             drafts = docs.list_drafts()
             try:
-                positions, active, details = decode_workspace(settings.get_workspace_state())
+                positions, active, details = decode_workspace(settings.get_workspace_state(), defaults)
             except (ValueError, LibraryError, RecursionError):
                 positions, active, details = decode_workspace("{}")
             return docs.summaries(list(positions)), positions, active, details, drafts
@@ -294,13 +297,21 @@ class Workspace(QObject):
     def set_autosave(self, enabled):
         try:
             if self.shelf.config:
-                configuration(self.shelf.config, autosave=enabled)
+                self.themes.update(autosave=enabled)
+                return
         except OSError:
             self.page.autosave.setChecked(self.autosave)
             self.shelf.window.statusBar().showMessage(self.tr("无法修改自动保存设置，已保留原设置。"))
             return
         self.themes.autosave = enabled
         self._policy(enabled)
+
+    # 只在实际间隔变化时重设活动计时器，草稿周期不受正式保存设置影响。
+    def _interval(self, data):
+        interval = data.get("autosave_seconds", 10) * 1000
+        for tab in self.tabs.values():
+            if tab.save and tab.save.timer.interval() != interval:
+                tab.save.timer.setInterval(interval)
 
     # 本窗口与跨进程通知都只调整将来的自动任务，不打断已进入提交点的写入。
     def _policy(self, enabled):

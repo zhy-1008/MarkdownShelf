@@ -1,15 +1,37 @@
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence
-from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from ..app.commands import Commands
+from ..app.config import configuration
 from ..app.diagnostics import EventLogger
 from ..i18n import error_text
 from ..jobs import JobDispatcher, JobState, JobUpdate, Phase
 
 
+# 保留交叠面积最大的可用屏，原显示器消失时回到主屏。坐标可为负值。
+def visible_geometry(saved, screens):
+    original = QRect(*saved)
+
+    # QRect 的空交集不计入候选面积。
+    def overlap(screen):
+        part = original.intersected(screen)
+        return 0 if part.isEmpty() else part.width() * part.height()
+
+    screen = max(screens, key=overlap)
+    width = min(screen.width(), max(960, original.width()))
+    height = min(screen.height(), max(640, original.height()))
+    if not overlap(screen):
+        original.moveCenter(screen.center())
+    x = max(screen.left(), min(original.left(), screen.right() - width + 1))
+    y = max(screen.top(), min(original.top(), screen.bottom() - height + 1))
+    return QRect(x, y, width, height)
+
+
 # 主线程拥有的顶层窗口。子控件由 Qt 对象树回收，窗口不访问文档库。
 class MainWindow(QMainWindow):
+    # 关闭时只写入本窗口的常规矩形，运行中不跟随其他窗口移动。
+    geometry_file = None
     # 与本窗口同寿命的固定命令路由。
     commands: Commands
     # 编辑工作区关窗前的最终检查，未打开文档库时为空。
@@ -76,6 +98,19 @@ class MainWindow(QMainWindow):
         self._progress_delay = QTimer(self, interval=120, singleShot=True)
         self._progress_delay.timeout.connect(self.statusBar().show)
         self.statusBar().messageChanged.connect(self._sync_status)
+
+    # 首次绑定才读取窗口偏好。为原生标题栏与边框留出可操作空间。
+    def restore_window(self, themes):
+        if self.geometry_file or not themes.file:
+            return
+        self.geometry_file = themes.file
+        saved = themes.preferences.get("window")
+        if saved:
+            screens = [QApplication.primaryScreen(), *QApplication.screens()]
+            margin = self.style().pixelMetric(self.style().PixelMetric.PM_TitleBarHeight)
+            areas = [s.availableGeometry().adjusted(0, margin, 0, 0) for s in screens if s]
+            if areas:
+                self.setGeometry(visible_geometry(saved, areas))
 
     # 编辑页与其它页面共用任务通道，离开时立即恢复书架计数与全局提示。
     def set_editing(self, active: bool) -> None:
@@ -164,6 +199,13 @@ class MainWindow(QMainWindow):
         if self.close_guard and not self.close_guard():
             event.ignore()
             return
+        if self.geometry_file and self.isVisible():
+            normal = self.normalGeometry()
+            if normal.isValid():
+                try:
+                    configuration(self.geometry_file, window=list(normal.getRect()))
+                except OSError:
+                    self.statusBar().showMessage(self.tr("无法保存窗口位置和尺寸。"))
         self.closing.emit()
         self.jobs.close()
         super().closeEvent(event)
