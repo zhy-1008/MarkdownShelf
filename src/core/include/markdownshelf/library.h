@@ -151,6 +151,10 @@ class LibrarySession {
     friend struct detail::SessionAccess;
     // 重建作业在会话内独占，查询跨发布读完旧槽后才回收。
     friend class Search;
+    // 发布意图、保留引用和两阶段清理跨事务共用此门闩。
+    friend class Asset;
+    // 先于写队列锁取得，避免多个服务实例交叉发布同一内容。
+    std::mutex maintenance_;
     // 不同 Search 实例也必须共享同一作业标志。
     std::atomic<bool> rebuilding_{false};
     // 只在回收旧槽时独占，正常查询与影子写入可以并行。

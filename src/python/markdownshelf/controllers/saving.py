@@ -41,12 +41,18 @@ class SaveSession(QObject):
     again: bool
     # 草稿失败单独提示，不得覆盖正式提交的错误。
     draft_error: str
+    # 当前编辑作业持有的图片凭据，覆盖撤销栈的寿命。
+    leases: set[str]
+    # 是否曾经提交图片任务，决定关页时是否释放作业。
+    images_used = False
 
     # 新页从首次加载的版本开始，不使用后续属性查询里的版本覆盖它。
     def __init__(self, workspace, bridge, item):
         super().__init__(bridge)
         self.workspace, self.bridge, self.key = workspace, bridge, item.uuid
         self.revision, self.identity = item.revision, str(uuid4())
+        self.leases = set()
+        self.images_used = "shelf-asset://" in bridge.markdown
         self.pending, self.writing, self.failure = deque(), None, ""
         self.timer = QTimer(self, singleShot=True, interval=10_000)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -82,7 +88,8 @@ class SaveSession(QObject):
         body, position = self.bridge.markdown, json.dumps(self.bridge.viewport)
         shelf = self.workspace.shelf
         docs = shelf.docs
-        shelf.submit(self.tr("保护草稿"), lambda: docs.put_draft(key, base, token, body, position),
+        leases = list(self.leases)
+        shelf.submit(self.tr("保护草稿"), lambda: docs.put_draft(key, base, token, body, position, leases),
                      self._protected, write=True, failed=self._unprotected)
 
     # 迟到的旧草稿由核心序号条件忽略，后来的输入仍可继续保护。
@@ -140,7 +147,8 @@ class SaveSession(QObject):
         token = EditToken(self.identity, seq)
         self.writing = seq
         self.workspace.describe(key)
-        shelf.submit(self.tr("保存文档"), lambda: docs.save(key, revision, text, reason, token),
+        leases = list(self.leases)
+        shelf.submit(self.tr("保存文档"), lambda: docs.save(key, revision, text, reason, token, asset_leases=leases),
                      self._saved, write=True, failed=self._failed)
 
     # 以文档、编辑会话、在途序号和预期版本共同验证，旧确认不能清掉后续输入。

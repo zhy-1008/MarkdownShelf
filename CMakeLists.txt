@@ -94,6 +94,7 @@ add_library(markdownshelf_core STATIC
     src/core/domain/content.cpp
     src/core/domain/documents.cpp
     src/core/domain/drafts.cpp
+    src/core/assets/assets.cpp
     src/core/domain/document_tags.cpp
     src/core/domain/categories.cpp
     src/core/domain/settings.cpp

@@ -62,7 +62,7 @@ void detail::acknowledge_draft(db::Connection &db, Id id, const EditToken &token
 
 // 令牌与基础版本均在写锁内验证。遇到外部正式写入仍保留旧基础供恢复时对比。
 bool Document::put_draft(std::string uuid, Id base_revision, EditToken token, std::string markdown,
-                         std::string viewport) {
+                         std::string viewport, std::vector<std::string> asset_leases) {
     detail::check_uuid(uuid);
     detail::check_uuid(token.edit_session_id);
     if (base_revision < 1 || token.edit_seq < 1 || viewport.size() > 1024 ||
@@ -120,6 +120,8 @@ bool Document::put_draft(std::string uuid, Id base_revision, EditToken token, st
             if (!write.step())
                 return false;
             write.step();
+            detail::link_assets(db, session_.info(), row.column_int64(0).value(), true, markdown,
+                                token, asset_leases);
             return true;
         });
 }

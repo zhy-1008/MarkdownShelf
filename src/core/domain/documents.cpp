@@ -351,7 +351,7 @@ ReadResult Document::mark_read(std::string uuid) {
 // 在加写锁前计算规范正文、哈希与摘录，锁内只执行条件更新与失效登记。
 SaveResult Document::save(std::string uuid, Id expected_revision, std::string markdown,
                           std::string reason, EditToken edit_token,
-                          std::optional<std::string> title) {
+                          std::optional<std::string> title, std::vector<std::string> asset_leases) {
     detail::check_uuid(uuid);
     detail::check_uuid(edit_token.edit_session_id);
     if (expected_revision <= 0 || edit_token.edit_seq < 0 ||
@@ -399,6 +399,7 @@ SaveResult Document::save(std::string uuid, Id expected_revision, std::string ma
             const auto id = update.column_int64(0).value();
             const auto revision = update.column_int64(1).value();
             update.step();
+            detail::link_assets(db, session_.info(), id, false, markdown, edit_token, asset_leases);
             detail::acknowledge_draft(db, id, edit_token, revision);
             return SaveResult{uuid, revision, edit_token, saved, false, detail::changed(db, {id})};
         });
@@ -460,6 +461,7 @@ std::string Document::resolve_draft(std::string uuid, EditToken token, std::stri
             const auto id = write.column_int64(0).value();
             write.step();
             detail::changed(db, {id});
+            detail::link_assets(db, session_.info(), id, false, text, token, {});
             detail::acknowledge_draft(db, source_id, token, copy ? revision : revision + 1);
             return key;
         });

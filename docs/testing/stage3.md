@@ -35,3 +35,4 @@ git diff --cached --check
 | P3.14 增强代码块 | T03 | 53 | 213 | [讲解](../development/P3.14_code_blocks.md) · [验证](../testing/P3.14_code_blocks.md) |
 | P3.15 文档大纲 | T03 | 53 | 219 | [讲解](../development/P3.15_outline.md) · [验证](../testing/P3.15_outline.md) |
 | P3.16 文档内查找 | T03、T05 | 53 | 221 | [讲解](../development/P3.16_find.md) · [验证](../testing/P3.16_find.md) |
+| P3.17 本地图片与资源生命周期 | T06 | 55 | 226 | [讲解](../development/P3.17_assets.md) · [验证](../testing/P3.17_assets.md) |

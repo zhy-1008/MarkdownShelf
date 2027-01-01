@@ -203,11 +203,12 @@ class Document {
     ReadResult mark_read(std::string uuid);
     // 按预期版本保存，冲突抛出 RevisionConflict。可选 title 仅更新元数据。
     SaveResult save(std::string uuid, std::int64_t expected_revision, std::string markdown,
-                    std::string reason, EditToken edit_token,
-                    std::optional<std::string> title = {});
+                    std::string reason, EditToken edit_token, std::optional<std::string> title = {},
+                    std::vector<std::string> asset_leases = {});
     // 仅接受同会话递增的草稿，已确认或旧序号返回假，其他会话冲突时抛错。
     bool put_draft(std::string uuid, std::int64_t base_revision, EditToken token,
-                   std::string markdown, std::string viewport);
+                   std::string markdown, std::string viewport,
+                   std::vector<std::string> asset_leases = {});
     // 只读列出待处理活跃草稿，按更新时间从新到旧。
     std::vector<DraftSummary> list_drafts();
     // 读取指定令牌的原文，预览过期时拒绝返回替代内容。

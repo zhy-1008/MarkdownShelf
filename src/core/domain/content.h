@@ -54,6 +54,10 @@ void acknowledge_draft(db::Connection &db, std::int64_t id, const EditToken &tok
 // 按令牌在调用者的事务内读取草稿正文和基础版本，令牌失效时抛出冲突。
 std::pair<std::string, std::int64_t> draft_body(db::Connection &db, const std::string &uuid,
                                                 const EditToken &token);
+// 解析真实 Markdown 图片，按编辑会话及凭据接受暂存文件，关系与所属正文一起提交。
+void link_assets(db::Connection &db, const LibraryInfo &info, std::int64_t id, bool draft,
+                 const std::string &text, const EditToken &token,
+                 const std::vector<std::string> &leases);
 // 读取当前事务快照的结果版本。
 std::int64_t epoch(db::Connection &connection);
 // 若调用方捕获了选择或预览版本，在当前事务内拒绝已经漂移的范围。

@@ -274,7 +274,7 @@ async function start(bridge, config) {
     }
 
     // 先收齐尚未到达 Vditor 延时回调的输入，再使用实际选区执行一个固定命令。
-    function execute(command) {
+    function execute(command, insertion = null) {
         if (!session.loaded || composing || !capture()) return;
         const view = remember();
         if (command === "toggleNumbers" || command === "copyCode") {
@@ -292,7 +292,14 @@ async function start(bridge, config) {
         }
         const range = view.mode === "ir"
             ? sourceSelection(pre, current.text, ir.vditor.lute, view.selection) : view.selection;
-        const edit = formatMarkdown(current.text, range, command, canonicalTable);
+        if (command === "image") {
+            send("choose_image");
+            return;
+        }
+        const end = insertion && range[0] + insertion.length;
+        const edit = insertion ? {
+            text: current.text.slice(0, range[0]) + insertion + current.text.slice(range[1]), range: [end, end],
+        } : formatMarkdown(current.text, range, command, canonicalTable);
         if (!edit || !validText(edit.text) || !validPosition(edit.text, edit.range)) {
             notice.textContent = command.startsWith("table:") ? "请在可调整的表格单元格内操作。" : language.rejected;
             (sourcePane.hidden ? pre : area).focus();
@@ -348,6 +355,9 @@ async function start(bridge, config) {
                     send("flush_result", {request_id: command.request_id,
                         markdown: session.markdown, position: position()});
                 }
+                break;
+            case "insert_image":
+                execute("insert", "![图片](" + command.uri + ")");
                 break;
             case "find":
                 if (command.action === "clear" || (capture() && command.edit_seq === session.edit_seq)) {
@@ -440,6 +450,12 @@ async function start(bridge, config) {
         if (event.target.closest("a")) {
             event.preventDefault();
             event.stopImmediatePropagation();
+        }
+    }, true);
+    // 失败占位不写入正文属性，保留原始替代文字与地址。
+    document.addEventListener("error", event => {
+        if (event.target instanceof HTMLImageElement && pre.contains(event.target)) {
+            notice.textContent = "图片缺失或无法读取，已保留原引用。";
         }
     }, true);
     bridge.command.connect(receive);

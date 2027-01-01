@@ -1,5 +1,6 @@
 #include "markdownshelf/documents.h"
 #include "library.h"
+#include "markdownshelf/assets.h"
 #include <pybind11/stl.h>
 
 namespace py = pybind11;
@@ -84,6 +85,27 @@ void bind_documents(py::module_ &module) {
         .def_readonly("error", &BatchResult::error)
         .def_readonly("content_epoch", &BatchResult::content_epoch);
     using Release = py::call_guard<py::gil_scoped_release>;
+    py::class_<AssetRef>(module, "AssetRef")
+        .def_readonly("uuid", &AssetRef::uuid)
+        .def_readonly("uri", &AssetRef::uri)
+        .def_readonly("lease_id", &AssetRef::lease_id);
+    py::class_<Asset>(module, "Asset")
+        .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
+        .def("stage", &Asset::stage, py::arg("data"), py::arg("job_id"), Release())
+        // 图片字节可能不是 UTF-8，只在重新取得 GIL 后创建 Python bytes。
+        .def(
+            "read",
+            [](Asset &service, std::string uuid, std::string job) {
+                std::pair<std::string, std::string> result;
+                {
+                    py::gil_scoped_release unlock;
+                    result = service.read(std::move(uuid), std::move(job));
+                }
+                return py::make_tuple(result.first, py::bytes(result.second));
+            },
+            py::arg("uuid"), py::arg("job_id") = "")
+        .def("collect", &Asset::collect, Release())
+        .def("release_job", &Asset::release_job, py::arg("job_id"), Release());
     py::class_<Document>(module, "Document")
         .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
         .def("create", &Document::create, py::arg("title").noconvert(),
@@ -94,9 +116,11 @@ void bind_documents(py::module_ &module) {
         .def("mark_read", &Document::mark_read, py::arg("uuid"), Release())
         .def("save", &Document::save, py::arg("uuid"), py::arg("expected_revision"),
              py::arg("markdown").noconvert(), py::arg("reason"), py::arg("edit_token"),
-             py::arg("title") = py::none(), Release())
+             py::arg("title") = py::none(), py::arg("asset_leases") = std::vector<std::string>{},
+             Release())
         .def("put_draft", &Document::put_draft, py::arg("uuid"), py::arg("base_revision"),
-             py::arg("token"), py::arg("markdown").noconvert(), py::arg("viewport"), Release())
+             py::arg("token"), py::arg("markdown").noconvert(), py::arg("viewport"),
+             py::arg("asset_leases") = std::vector<std::string>{}, Release())
         .def("list_drafts", &Document::list_drafts, Release())
         .def("preview_draft", &Document::preview_draft, py::arg("uuid"), py::arg("token"),
              Release())

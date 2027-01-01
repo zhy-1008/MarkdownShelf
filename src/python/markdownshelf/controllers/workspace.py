@@ -13,6 +13,7 @@ from ..app.config import configuration
 from ..ui.pages.workspace import WorkspacePage, ask_save
 from ..ui.theme.tokens import METRICS as M
 from .saving import SaveSession
+from .images import Images
 from .recovery import Recovery
 
 
@@ -87,6 +88,8 @@ class Workspace(QObject):
     autosave: bool
     # 在按旧布局激活文档前优先处理异常退出时保留的草稿。
     recovery: Recovery
+    # 按页签编辑会话管理图片读写和关闭清理。
+    images: Images
     # 启动草稿查询期间只保留最后一次打开意图。
     deferred = None
     # 隐藏编辑右栏时保留的最后有效宽度，单位为逻辑像素。
@@ -102,6 +105,7 @@ class Workspace(QObject):
         self.restored = self.started = self.waiting = False
         self.epoch = -1
         self.recovery = Recovery(self)
+        self.images = Images(self)
         self.autosave = themes.autosave
         self.page.autosave.setChecked(self.autosave)
         self.page.autosave.clicked.connect(self.set_autosave)
@@ -351,6 +355,10 @@ class Workspace(QObject):
                                  existing.collapsed if existing else set())
             view.bridge.outline_changed.connect(lambda: self.outline(key, view))
             view.bridge.open_find.connect(lambda: self.find(view))
+            tab = self.tabs[key]
+            view.bridge.choose_image.connect(lambda: self.images.choose(tab))
+            view.image_input.connect(lambda source: self.images.insert(tab, source))
+            view._handler.image_requested.connect(lambda uid, job: self.images.load(tab, uid, job))
             if not existing:
                 self.page.tabs.add(item)
             self.display(key)
@@ -519,6 +527,7 @@ class Workspace(QObject):
                 tab = self.tabs.pop(key)
                 self.page.tabs.removeTab(previous.index(key))
                 if tab.view:
+                    self.images.release(tab)
                     if self.page.find.view is tab.view:
                         self.page.find.detach()
                     tab.view.shutdown()
@@ -538,7 +547,27 @@ class Workspace(QObject):
 
     # 关窗时先追平在途输入，再检查所有后台标签。
     def can_close(self):
-        return not self.recovery.resolving and self.protect(list(self.tabs))
+        if self.recovery.resolving or not self.protect(list(self.tabs)):
+            return False
+        jobs = [tab.save.identity for tab in self.tabs.values() if tab.save and tab.save.images_used]
+        if jobs:
+            # 在窗口停止队列之前交付释放任务，若超时则由下一次独占开库完成清理。
+            loop = QEventLoop()
+            timer = QTimer(singleShot=True, interval=10000)
+            timer.timeout.connect(loop.quit)
+            service = self.shelf.assets
+            self.waiting = True
+            try:
+                ticket = self.shelf.submit(self.tr("清理暂存图片"),
+                    lambda: [service.release_job(job) for job in jobs], lambda _: loop.quit(),
+                    write=True, failed=lambda _: loop.quit())
+                if ticket:
+                    timer.start()
+                    loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+                    timer.stop()
+            finally:
+                self.waiting = False
+        return True
 
     # 只持久化布局与身份；释放前关闭信道，拒收离开后的任何编辑回包。
     def shutdown(self):

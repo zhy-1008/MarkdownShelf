@@ -1,0 +1,5 @@
+{
+  "prefix": "shelf-asset://",
+  "formats": ["png", "jpeg", "bmp", "webp", "svg", "gif"],
+  "viewport": {"mode": "ir", "selection": null, "scroll": 0}
+}

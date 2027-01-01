@@ -1,4 +1,5 @@
 #include "markdownshelf/library.h"
+#include "markdownshelf/assets.h"
 
 #include "../db/sqlite_internal.h"
 #include "../platform/library_files_win.h"
@@ -371,7 +372,10 @@ std::unique_ptr<LibrarySession> Library::open(const fs::path &root, LibraryLease
     }
     auto state = std::make_unique<LibrarySession::State>(LibrarySession::State{
         std::move(lease), std::move(assets), std::move(database), std::move(connection)});
-    return std::unique_ptr<LibrarySession>(new LibrarySession(std::move(info), std::move(state)));
+    auto session =
+        std::unique_ptr<LibrarySession>(new LibrarySession(std::move(info), std::move(state)));
+    Asset(*session).recover();
+    return session;
 } catch (const db::SqliteError &error) {
     report_sqlite_error(error);
 }

@@ -1,6 +1,8 @@
+from pathlib import Path
 from uuid import UUID, uuid4
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -42,6 +44,8 @@ class EditorPage(QWebEnginePage):
 
 # 窗口拥有的双模式编辑器，只能在主线程创建。每个实例使用独立的非持久 profile。
 class EditorView(QWebEngineView):
+    # 本地文件、原始图片字节或位图副本，禁止将路径暴露给网页。
+    image_input = Signal(object)
     # 只读本地资源和权限策略的所有者，须活过页面。
     profile: QWebEngineProfile
     # profile 借用拦截器，Python 持有强引用以保持虚函数可调用。
@@ -64,6 +68,7 @@ class EditorView(QWebEngineView):
         self._filter = RequestFilter(files, self.profile)
         self.profile.setUrlRequestInterceptor(self._filter)
         self._handler = LocalFiles(files, self.profile)
+        self._handler.managed = managed
         for name in (b"shelf-app", b"shelf-asset"):
             self.profile.installUrlSchemeHandler(name, self._handler)
         self.profile.downloadRequested.connect(self._deny_download)
@@ -81,7 +86,7 @@ class EditorView(QWebEngineView):
         ):
             settings.setAttribute(flag, False)
         settings.setUnknownUrlSchemePolicy(QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes)
-        self.setAcceptDrops(False)
+        self.setAcceptDrops(managed)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         channel = QWebChannel(page)
         self.bridge = EditorBridge(channel, doc_uuid or uuid4(), generation, markdown, logger, themes,
@@ -90,7 +95,58 @@ class EditorView(QWebEngineView):
         channel.registerObject("editor", self.bridge)
         page.setWebChannel(channel)
         self.setPage(page)
+        if managed:
+            self.bridge.mode_changed.connect(self._install_input)
         self.load(ENTRY)
+
+    # WebEngine 的真实键盘目标是渲染代理，重建后重新关联。
+    def _install_input(self):
+        if self.focusProxy():
+            self.focusProxy().installEventFilter(self)
+
+    # 从 Qt 拷贝输入，文件限本机单项，保留可用的编码原文。
+    @staticmethod
+    def image_source(mime):
+        if mime and mime.hasUrls():
+            urls = mime.urls()
+            if len(urls) == 1 and urls[0].isLocalFile() and not urls[0].host():
+                return Path(urls[0].toLocalFile())
+        if mime:
+            for kind in ("image/gif", "image/webp", "image/svg+xml", "image/png", "image/jpeg", "image/bmp"):
+                if mime.hasFormat(kind):
+                    return bytes(mime.data(kind))
+            if mime.hasImage():
+                return mime.imageData().copy()
+        return None
+
+    # 只截获粘贴图片键，纯文字和普通快捷键继续交给当前控件处理。
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.KeyPress and event.matches(QKeySequence.StandardKey.Paste):
+            source = self.image_source(QApplication.clipboard().mimeData())
+            if source is not None:
+                self.image_input.emit(source)
+                return True
+        return super().eventFilter(watched, event)
+
+    # 仅接受能在本地解析的输入，并阻止 Chromium 导航。
+    def dragEnterEvent(self, event):
+        if self._handler.managed and self.image_source(event.mimeData()) is not None:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    # 拖动中的重复事件不再解码或复制位图。
+    def dragMoveEvent(self, event):
+        event.acceptProposedAction()
+
+    # 文件数据交给后台读取，网页只在发布成功后收到地址。
+    def dropEvent(self, event):
+        source = self.image_source(event.mimeData())
+        if self._handler.managed and source is not None:
+            self.image_input.emit(source)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
 
     # 后台标签页不改写剪贴板；只接收本页已校验的代码纯文本。
     def _copy(self, text):

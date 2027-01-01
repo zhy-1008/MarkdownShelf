@@ -84,6 +84,7 @@ section.vditor { border: none; }
 }
 #ir .vditor-reset :is(h1,h2,h3,h4,h5,h6) { border: 0; color: var(--text); }
 #ir .vditor-reset blockquote { background: var(--surface); border-left-color: var(--focus); }
+#ir .vditor-reset img { max-width: 100%; background: var(--surface); border-radius: .25em; color: var(--muted); }
 /* 主题资源在编辑器启动后载入，内容背景须优先采用与桌面相同的语义色。 */
 #ir, #source, #ir .vditor-content, #source .vditor-content,
 #ir .vditor-ir, #ir .vditor-ir > pre.vditor-reset, #source textarea.vditor-sv {

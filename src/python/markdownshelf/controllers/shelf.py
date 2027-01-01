@@ -6,7 +6,7 @@ from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import QComboBox
 
 from _markdownshelf_core import (
-    Document, LibraryError, LibrarySettings, ListQuery, SortSpec, TagListQuery, Taxonomy,
+    Asset, Document, LibraryError, LibrarySettings, ListQuery, SortSpec, TagListQuery, Taxonomy,
 )
 
 from ..app.config import configuration
@@ -98,12 +98,15 @@ class ShelfController(QObject):
     workspace: Workspace
     # 底部显示文档数。
     count: object
+    # 本库共享的图片服务，后台任务按编辑会话持有文件。
+    assets: Asset
 
     # 构造时绑定一份库会话，读完导航值再校正已失效的分类和标签。
     def __init__(self, window, session, themes, library_button):
         super().__init__(window)
         self.window, self.library, self.config = window, UUID(session.info.library_uuid), themes.file
         self.docs, self.taxonomy, self.settings = Document(session), Taxonomy(session), LibrarySettings(session)
+        self.assets = Asset(session)
         self.model = ShelfModel(self)
         self.page = page = Shelf(self.model, library_button, themes)
         self.scope = self.displayed = Scope()

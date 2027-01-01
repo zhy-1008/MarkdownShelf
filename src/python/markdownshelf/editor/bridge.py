@@ -104,6 +104,8 @@ def decode_headings(rows, text):
 
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
+    # 图片按钮只提出意图，文件选择由 Qt 完成。
+    choose_image = Signal()
     # 仅由当前编辑器请求打开窗口内的查找面板。
     open_find = Signal()
     # 视图加载或实际模式改变，滚动不触发。
@@ -242,6 +244,17 @@ class EditorBridge(QObject):
         self._send("goto_heading", heading_id=index, offset=self.headings[index].offset)
         return True
 
+    # 只允许核心返回的规范地址，路径、扩展参数和无效 UUID 均拒绝。
+    def insert_image(self, uri):
+        try:
+            key = UUID(uri.removeprefix("shelf-asset://"))
+        except (ValueError, AttributeError):
+            return False
+        if not key.int or uri != "shelf-asset://" + str(key) or self._closed or not self.loaded:
+            return False
+        self._send("insert_image", uri=uri)
+        return True
+
     # 仅发送受限字面量和固定动作，输入长度按 UTF-16 校验。
     def find(self, text, match_case=False, whole_word=False, action="query"):
         if (self._closed or not self.loaded or not _valid_body(text) or len(text.encode("utf-16-le")) > 1024
@@ -317,6 +330,9 @@ class EditorBridge(QObject):
             if changed:
                 self._finding = None
                 self.mode_changed.emit()
+            return True
+        if kind == "choose_image" and not event and self.loaded:
+            self.choose_image.emit()
             return True
         if kind == "open_find" and not event and self.loaded:
             self.open_find.emit()

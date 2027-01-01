@@ -1,4 +1,5 @@
 #include "content_fixture.h"
+#include "markdownshelf/assets.h"
 #include "markdownshelf/taxonomy.h"
 
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -8,6 +9,56 @@
 #endif
 
 namespace markdownshelf::tests {
+
+// 相同内容由两作业持有，首个作业放弃后第二个仍可预览并提交到草稿。
+TEST_F(ContentTest, ProtectsSharedAssets) {
+    Document docs(*session_);
+    Asset assets(*session_);
+    const auto note = docs.create("插图");
+    const EditToken token{platform::new_uuid(), 1};
+    const auto first = platform::new_uuid();
+    const std::string svg =
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="9"><rect width="8" height="9"/></svg>)";
+    auto a = assets.stage(svg, first), b = assets.stage(svg, token.edit_session_id);
+    EXPECT_EQ(a.uuid, b.uuid);
+    EXPECT_NE(a.lease_id, b.lease_id);
+    assets.release_job(first);
+    EXPECT_THROW(assets.read(a.uuid, first), LibraryError);
+    EXPECT_EQ(assets.read(b.uuid, token.edit_session_id).second, svg);
+    auto text = "![图](" + b.uri + ")";
+    EXPECT_THROW(docs.save(note.uuid, 1, text, "manual", token, {}, {a.lease_id}), LibraryError);
+    EXPECT_EQ(docs.get(note.uuid).revision, 1);
+    EXPECT_TRUE(docs.put_draft(note.uuid, 1, token, text,
+                               R"({"mode":"ir","selection":null,"scroll":0})", {b.lease_id}));
+    assets.release_job(token.edit_session_id);
+    EXPECT_EQ(assets.read(b.uuid, "").second, svg);
+    docs.resolve_draft(note.uuid, token, "restore", 1);
+    EXPECT_EQ(assets.collect(), 0);
+    EXPECT_EQ(assets.read(b.uuid, "").second, svg);
+    docs.save(note.uuid, 2, "`" + text + "`", "manual", token);
+    EXPECT_EQ(assets.collect(), 0);
+    EXPECT_THROW(assets.read(b.uuid, ""), LibraryError);
+}
+
+// 目录元数据和引用登记同正文回滚，撤销故障后同一凭据可安全重试。
+TEST_F(ContentTest, RollsBackAssetPublication) {
+    Asset assets(*session_);
+    Document docs(*session_);
+    const auto note = docs.create("回滚");
+    const EditToken token{platform::new_uuid(), 1};
+    auto image = assets.stage("<svg width=\"8\" height=\"9\"></svg>", token.edit_session_id);
+    inject("CREATE TRIGGER stop BEFORE INSERT ON document_assets BEGIN SELECT raise(ABORT,'fail'); "
+           "END");
+    auto text = "![](" + image.uri + ")";
+    EXPECT_THROW(docs.save(note.uuid, 1, text, "manual", token, {}, {image.lease_id}),
+                 LibraryError);
+    EXPECT_TRUE(docs.get(note.uuid).body_md.empty());
+    EXPECT_THROW(assets.read(image.uuid, ""), LibraryError);
+    inject("DROP TRIGGER stop");
+    docs.save(note.uuid, 1, text, "manual", token, {}, {image.lease_id});
+    assets.release_job(token.edit_session_id);
+    EXPECT_EQ(assets.read(image.uuid, "").first, "image/svg+xml");
+}
 
 // 后到的正式确认不清除新草稿，旧序号也不能在回执后重现。
 TEST_F(ContentTest, GuardsDraftSequenceAndRecovery) {

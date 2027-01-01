@@ -67,6 +67,9 @@ function accepts(command, session) {
         case "flush":
             return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
                 && command.request_id > session.request;
+        case "insert_image":
+            return exact(command, [...common, "uri"]) && typeof command.uri === "string"
+                && command.uri.startsWith("shelf-asset://") && UUID_PATTERN.test(command.uri.slice(14));
         case "find":
             return exact(command, [...common, "request_id", "mode", "text", "match_case", "whole_word", "action"])
                 && Number.isSafeInteger(command.request_id) && command.request_id > (session.findRequest || 0)

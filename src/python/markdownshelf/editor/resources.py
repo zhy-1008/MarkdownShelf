@@ -1,8 +1,9 @@
 import hashlib
+import re
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QFile, QIODevice, QUrl
+from PySide6.QtCore import QBuffer, QFile, QIODevice, QUrl, Signal
 from PySide6.QtWebEngineCore import (
     QWebEngineUrlRequestInfo, QWebEngineUrlRequestInterceptor, QWebEngineUrlRequestJob,
     QWebEngineUrlScheme, QWebEngineUrlSchemeHandler,
@@ -44,6 +45,10 @@ EDITOR_FILES = ("index.html", "editor.css", "protocol.js", "format.js", "toolbar
                 "blocks.js", "code.js", "outline.js", "find.js", "editor.js")
 
 
+# Chromium 会给仅含主机的地址补一个斜线，拒绝端口、查询、用户信息和任意文件路径。
+IMAGE_URI = re.compile(r"shelf-asset://([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?")
+
+
 # 只读入固定文件和锁定的上游发行子集，缺失或校验失败时禁止启动页面。
 def resources(root: Path = ROOT) -> dict[str, tuple[str, bytes]]:
     files = {}
@@ -81,13 +86,19 @@ class RequestFilter(QWebEngineUrlRequestInterceptor):
         url = info.requestUrl().toString(QUrl.ComponentFormattingOption.FullyEncoded)
         if (
             info.requestMethod() != b"GET" or info.isDownload()
-            or self._allowed.get(url) != info.resourceType()
+            or (self._allowed.get(url) != info.resourceType()
+                and not (IMAGE_URI.fullmatch(url)
+                         and info.resourceType() == QWebEngineUrlRequestInfo.ResourceType.ResourceTypeImage))
         ):
             info.block(True)
 
 
 # profile 拥有的本地协议处理器。请求只借用启动时验证过的内存数据。
 class LocalFiles(QWebEngineUrlSchemeHandler):
+    # 只传规范 UUID 与请求对象，交给窗口的后台读任务。
+    image_requested = Signal(str, object)
+    # 正式编辑器查库，独立样机只显示自带的两个资源。
+    managed = False
     # 两种协议共用的精确地址映射，内容在该 profile 的生命周期内只读。
     _files: dict[str, tuple[str, bytes]]
 
@@ -99,6 +110,10 @@ class LocalFiles(QWebEngineUrlSchemeHandler):
     # 处理器独立复核地址和方法。缓冲区由请求对象持有直至 WebEngine 完成异步读取。
     def requestStarted(self, job: QWebEngineUrlRequestJob) -> None:
         url = job.requestUrl().toString(QUrl.ComponentFormattingOption.FullyEncoded)
+        image = IMAGE_URI.fullmatch(url)
+        if self.managed and job.requestMethod() == b"GET" and image:
+            self.image_requested.emit(image[1], job)
+            return
         if job.requestMethod() != b"GET" or url not in self._files:
             job.fail(QWebEngineUrlRequestJob.Error.RequestDenied)
             return
