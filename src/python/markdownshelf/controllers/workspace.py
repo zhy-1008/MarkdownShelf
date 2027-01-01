@@ -112,13 +112,16 @@ class Workspace(QObject):
         self.autosave = themes.autosave
         self.page.autosave.setChecked(self.autosave)
         self.page.autosave.clicked.connect(self.set_autosave)
+        self.page.mode.clicked.connect(self.toggle_mode)
+        themes.theme_changed.connect(self.refresh_status)
+        shelf.page.pages.currentChanged.connect(self.page_changed)
         themes.autosave_changed.connect(self._policy)
         self.page.retry.clicked.connect(lambda: self.manual(retry=True))
         QShortcut("Ctrl+S", shelf.page, activated=self.manual)
         QShortcut("Ctrl+F", self.page, activated=self.find)
         QShortcut("Esc", self.page.find, activated=lambda: self.page.find.step("clear"))
         self.page.outline.jump.connect(self.jump)
-        self.page.splitterMoved.connect(self._width)
+        self.page.splitter.splitterMoved.connect(self._width)
         self.page.tabs.chosen.connect(self.open)
         self.page.tabs.closing.connect(self.remove)
         self.page.details.tag_activated.connect(shelf.tag)
@@ -129,6 +132,19 @@ class Workspace(QObject):
         QShortcut("Ctrl+Tab", shelf.page, activated=lambda: self.cycle(1))
         QShortcut("Ctrl+Shift+Tab", shelf.page, activated=lambda: self.cycle(-1))
         QShortcut("Ctrl+W", shelf.page, activated=lambda: self.remove([self.current]) if self.active() else None)
+
+    # 主题改变时只更新活动页的图标和文案，连接寿命随工作区。
+    def refresh_status(self):
+        self.describe(self.current)
+
+    # 仅在编辑器可见时收起已完成的全局任务提示。
+    def page_changed(self):
+        self.shelf.window.set_editing(self.active())
+
+    # 右下角切换按钮与 Web 工具栏共享编辑器内部的输入法和往返检查。
+    def toggle_mode(self):
+        if self.current in self.tabs and self.active() and not self.waiting:
+            self.tabs[self.current].view.bridge.toggle_mode()
 
     # 仅在当前编辑器接管文档内查找，忽略后台页的迟到命令。
     def find(self, view=None):
@@ -178,7 +194,7 @@ class Workspace(QObject):
                     self.page.tabs.add(item)
             properties, visible, self.side_width = details
             self.page.sidebar.setCurrentWidget(self.page.details if properties else self.page.outline)
-            self.page.setSizes([M["cardWidth"] * 2, self.side_width])
+            self.page.splitter.setSizes([M["cardWidth"] * 2, self.side_width])
             self.page.sidebar.setVisible(visible)
             if self.deferred:
                 request, self.deferred = self.deferred, None
@@ -263,9 +279,12 @@ class Workspace(QObject):
             self.page.tabs.describe(list(self.tabs).index(key), tab.item.title, dirty, failure)
             if self.current == key and save:
                 text = self.tr("未保存") if dirty else self.tr("已保存")
-                if save.writing is not None:
+                if not save.bridge.loaded:
+                    text = self.tr("正在载入…")
+                elif save.writing == save.bridge.edit_seq:
                     text = self.tr("正在保存…")
-                self.page.status(failure or text, bool(failure))
+                busy = not save.bridge.loaded or save.writing == save.bridge.edit_seq
+                self.page.status(failure or text, bool(failure), save.bridge, self.themes.current.tokens, busy)
 
     # 按字段原子合并设置，失败时还原开关，避免界面显示与实际策略分离。
     def set_autosave(self, enabled):
@@ -423,6 +442,8 @@ class Workspace(QObject):
                                  existing.collapsed if existing else set())
             view.bridge.outline_changed.connect(lambda: self.outline(key, view))
             view.bridge.open_find.connect(lambda: self.find(view))
+            view.bridge.mode_changed.connect(lambda: self.describe(key))
+            view.bridge.counted.connect(lambda: self.describe(key))
             tab = self.tabs[key]
             view.bridge.edit_external.connect(lambda title, uri, pos: self.external(tab, title, uri, pos))
             view.bridge.choose_document.connect(lambda: self.choose_document(tab))

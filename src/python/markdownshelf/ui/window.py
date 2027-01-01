@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QToolButton, QVBoxLayout, QWidget
 
@@ -21,6 +21,12 @@ class MainWindow(QMainWindow):
     cancel_job: QToolButton
     # 有其它任务仍在运行时单独保留最近一次失败提示。
     job_failure: QLabel
+    # 编辑器有独立状态栏，空闲时让出全局任务行。
+    _editing = False
+    # 仅合并调度器发出的进度和成功提示，独立反馈与错误应立即展示。
+    _job_message = None
+    # 快速草稿写入时避免编辑区域反复改变高度，单位为毫秒。
+    _progress_delay: QTimer
     # 显示当前库的纯文本名称或尚未开库的提示。
     library_label: QLabel
 
@@ -63,6 +69,29 @@ class MainWindow(QMainWindow):
         self.cancel_job.clicked.connect(self._cancel_first)
         self.statusBar().addPermanentWidget(self.cancel_job)
         self.cancel_job.hide()
+        self._progress_delay = QTimer(self, interval=120, singleShot=True)
+        self._progress_delay.timeout.connect(self.statusBar().show)
+        self.statusBar().messageChanged.connect(self._sync_status)
+
+    # 编辑页与其它页面共用任务通道，离开时立即恢复书架计数与全局提示。
+    def set_editing(self, active: bool) -> None:
+        self._editing = active
+        self._sync_status()
+
+    # 快速成功的任务不挤占正文。失败、取消和单独的反馈仍可见。
+    def _sync_status(self) -> None:
+        bar = self.statusBar()
+        if self._editing and self.job_failure.isHidden() and bar.currentMessage() == self._job_message:
+            if not self.jobs.first():
+                self._progress_delay.stop()
+                bar.hide()
+                return
+            if bar.isHidden():
+                if not self._progress_delay.isActive():
+                    self._progress_delay.start()
+                return
+        self._progress_delay.stop()
+        bar.show()
 
     # 样机从状态栏切换主题，不注册额外全局键位。
     def add_theme_action(self, themes) -> None:
@@ -121,7 +150,10 @@ class MainWindow(QMainWindow):
             if progress.total is not None:
                 count += f"/{progress.total}"
             state = f"{state} · {phase} {count}"
-        self.statusBar().showMessage(f"{active.ticket.scope} · {state}")
+        message = f"{active.ticket.scope} · {state}"
+        compact = (JobState.QUEUED, JobState.RUNNING, JobState.FINISHING, JobState.COMPLETED)
+        self._job_message = message if active.state in compact else None
+        self.statusBar().showMessage(message)
 
     # 先切断结果投递，避免等待后台文件操作而阻塞事件循环。
     def closeEvent(self, event: QCloseEvent) -> None:

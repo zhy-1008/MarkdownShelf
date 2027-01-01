@@ -67,6 +67,8 @@ function accepts(command, session) {
         case "flush":
             return exact(command, [...common, "request_id"]) && Number.isSafeInteger(command.request_id)
                 && command.request_id > session.request;
+        case "toggle_mode":
+            return exact(command, common);
         case "apply_external":
             return exact(command, [...common, "uri", "title", "position"])
                 && validText(command.title) && !!command.title.trim() && command.title.length <= 4096

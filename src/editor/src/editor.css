@@ -42,7 +42,13 @@ header > button:hover, #tools button:hover, #menu button:hover { background: var
         background: var(--background); box-shadow: 0 .2em .9em color-mix(in srgb, var(--text) 12%, transparent); }
 #menu button { display: block; text-align: left; width: 100%; }
 #ir .vditor-ir .vditor-reset [data-block]::before { display: none; }
-main { flex: 1; min-height: 0; }
+main { flex: 1; min-height: 0; overflow: hidden; container-type: size; }
+/* 锁定版会写入初次布局的像素高度，查找栏和状态栏变化后由可用高度重新约束。 */
+#ir .vditor-ir > pre.vditor-reset, #source textarea.vditor-sv {
+  box-sizing: border-box; min-height: 0 !important; height: 100% !important; max-height: 100%;
+}
+/* 天蓝书架查找面板浮于工具栏右下方，预留第一行空间以免遮挡匹配。 */
+body.finding main { margin-top: calc(2 * var(--lineHeight) + .75rem); }
 section[hidden], section .vditor-toolbar { display: none !important; }
 section.vditor { border: none; }
 .vditor .vditor-reset, .vditor-content {
@@ -149,7 +155,7 @@ section.vditor { border: none; }
 
 /* 为末节跳转保留阅读空间，源码副本与输入控件使用完全相同的滚动范围。 */
 #ir .vditor-ir .vditor-reset.has-headings, #source.has-headings textarea.vditor-sv,
-#source.has-headings pre.source-colors { padding-bottom: max(2rem, calc(100vh - 6rem)) !important; }
+#source.has-headings pre.source-colors { padding-bottom: max(2rem, calc(100cqh - 4rem)) !important; }
 #ir .vditor-ir .vditor-reset.has-headings > :first-child { margin-top: 0; }
 .code-numbers {
   position: absolute; top: calc(100% + .75rem + 2px); left: .2rem; width: 2.3rem; text-align: right;

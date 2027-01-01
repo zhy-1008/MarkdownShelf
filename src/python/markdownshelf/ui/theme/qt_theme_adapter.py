@@ -37,7 +37,10 @@ class QtThemeAdapter:
             QFrame[panel="selection"] {{ background:{selected}; border-radius:{radius}px; }}
             QFrame[panel="tagRow"] {{ background:{background}; border:0; border-bottom:1px solid {line}; }}
             QPushButton[align="left"] {{ text-align:left; }}
-            QFrame[panel="group"] {{ border-top:1px solid {line}; }}
+            QFrame[panel="group"], QFrame#editorStatus {{ border-top:1px solid {line}; }}
+            QFrame[panel="find"] {{ background:{background}; border:1px solid {line}; border-radius:{radius}px; }}
+            QPushButton#editorMode {{ color:{muted}; font-size:{small}px; border-left:1px solid {line}; border-radius:0; }}
+            QPushButton#editorMode:focus {{ border:{ring}px solid {focus}; }}
             QWidget[panel="page"] {{ background:{background}; }}
             QLabel[role="hero"] {{ font-size:{hero}px; font-weight:{weight}; }}
             QLabel[role="title"] {{ font-size:{title}px; font-weight:{weight}; }}

@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout
 
@@ -20,8 +20,10 @@ class FindBar(QFrame):
     whole: Button
 
     # 使用天蓝书架选中态和焦点样式，输入框保留原生编辑行为。
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setProperty("panel", "find")
+        parent.installEventFilter(self)
         self.setAccessibleName(self.tr("文档内查找"))
         row = QHBoxLayout(self)
         row.setContentsMargins(M["sm"], M["xs"], M["sm"], M["xs"])
@@ -51,6 +53,23 @@ class FindBar(QFrame):
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.hide()
 
+    # 跟随编辑区宽度和实际工具栏高度定位，不参与正文布局。
+    def place(self):
+        if self.view:
+            host = self.parentWidget()
+            hint = self.sizeHint()
+            inset = M["sm"]
+            width = min(hint.width(), max(0, host.width() - 2 * inset))
+            self.setGeometry(host.width() - width - inset, self.view.bridge.toolbar_height + inset,
+                             width, hint.height())
+            self.raise_()
+
+    # 侧栏显隐和窗口缩放都可能改变可用区域。
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize:
+            self.place()
+        return super().eventFilter(watched, event)
+
     # 重新打开时选中原查询，只在页面已经就绪时接收命令。
     def begin(self, view):
         if not view.bridge.loaded or not view.isVisible():
@@ -61,7 +80,9 @@ class FindBar(QFrame):
             view.bridge.found.connect(self.result)
             view.bridge.edited.connect(self.refresh)
             view.bridge.mode_changed.connect(self.refresh)
+            view.bridge.toolbar_resized.connect(self.place)
         self.show()
+        self.place()
         self.query.setFocus()
         self.query.selectAll()
         self.refresh()
@@ -73,6 +94,7 @@ class FindBar(QFrame):
             bridge.found.disconnect(self.result)
             bridge.edited.disconnect(self.refresh)
             bridge.mode_changed.disconnect(self.refresh)
+            bridge.toolbar_resized.disconnect(self.place)
             bridge.find("", action="clear")
             self.view = None
         self.hide()
@@ -96,3 +118,4 @@ class FindBar(QFrame):
     # 数量只包含实际定位成功的项。
     def result(self, current, total, omitted):
         self.count.setText(f"{current} / {total}" + (self.tr(" · 部分内容无法定位") if omitted else ""))
+        self.place()

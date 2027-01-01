@@ -1,7 +1,7 @@
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QSplitter, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
-from ..components.base import Button, Dialog, bar, label, menu
+from ..components.base import Button, Dialog, bar, icon, label, menu
 from ..components.outline import Outline
 from ..components.find import FindBar
 from ..theme.tokens import METRICS as M
@@ -99,7 +99,9 @@ class DocumentTabs(QTabBar):
 
 
 # 编辑页面只组合按需创建的 Web 视图和独立文档属性，正文由各页自己持有。
-class WorkspacePage(QSplitter):
+class WorkspacePage(QWidget):
+    # 正文与大纲之间的分隔器，状态栏跨越两栏，侧栏显隐不会改变它的宽度。
+    splitter: QSplitter
     # 当前页的查找输入与计数。
     find: FindBar
     # Qt 页面栈保留后台编辑器及撤销历史。
@@ -116,6 +118,12 @@ class WorkspacePage(QSplitter):
     strip: object
     # 由当前页写入结果驱动的可访问文本。
     state: object
+    # 左侧图标冗余表达状态，不依赖颜色区分是否落盘。
+    indicator: object
+    # 活动文档的字、字符、行三项统计。
+    counts: object
+    # 以实际载入模式驱动，点击时请求切换。
+    mode: Button
     # 重试当前篇的失败写入。
     retry: Button
     # 跨窗口共享的正式自动保存开关。
@@ -124,19 +132,23 @@ class WorkspacePage(QSplitter):
     # 使用天蓝书架的共享标签栏，为书架和搜索保留固定入口。
     def __init__(self, shell):
         super().__init__()
-        self.setHandleWidth(M["border"])
-        self.setChildrenCollapsible(False)
+        self.splitter = QSplitter()
+        self.splitter.setHandleWidth(M["border"])
+        self.splitter.setChildrenCollapsible(False)
         self.views, self.details = QStackedWidget(), Details(editing=True)
-        center = QWidget()
-        layout = QVBoxLayout(center)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        self.find = FindBar()
-        layout.addWidget(self.find)
-        layout.addWidget(self.views, 1)
-        self.strip = bar(self.tr("保存状态"))
+        self.find = FindBar(self.views)
+        layout.addWidget(self.splitter, 1)
+        self.strip = bar(self.tr("编辑状态栏"))
+        self.strip.setObjectName("editorStatus")
+        self.strip.setMinimumHeight(M["control"])
         row = self.strip.layout()
         row.setContentsMargins(M["pad"], 0, M["sm"], 0)
+        self.indicator = label("")
+        self.indicator.setFixedSize(M["icon"], M["icon"])
+        row.addWidget(self.indicator)
         self.state = label("", "muted")
         self.state.setWordWrap(True)
         row.addWidget(self.state)
@@ -146,14 +158,25 @@ class WorkspacePage(QSplitter):
         self.autosave = Button(self.tr("自动保存"), "chip")
         self.autosave.setCheckable(True)
         row.addWidget(self.autosave)
+        row.addSpacing(M["gap"])
+        self.counts = label("", "muted")
+        self.counts.setToolTip(self.tr("按 Markdown 原文统计。汉字逐字计，其他连续字母和数字按词计。"
+                                       "字符包含空格和换行，末尾换行另计一行。"))
+        row.addWidget(self.counts)
+        row.addSpacing(M["sm"])
+        self.mode = Button("", "flat", "down")
+        self.mode.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.mode.setObjectName("editorMode")
+        self.mode.setToolTip(self.tr("切换编辑模式"))
+        row.addWidget(self.mode)
         layout.addWidget(self.strip)
-        self.addWidget(center)
+        self.splitter.addWidget(self.views)
         self.sidebar, self.outline = QStackedWidget(), Outline()
         self.sidebar.addWidget(self.outline)
         self.sidebar.addWidget(self.details)
-        self.addWidget(self.sidebar)
-        self.setStretchFactor(0, 1)
-        self.setSizes([M["cardWidth"] * 2, M["leftWidth"]])
+        self.splitter.addWidget(self.sidebar)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setSizes([M["cardWidth"] * 2, M["leftWidth"]])
         self.outline.properties.connect(lambda: self.sidebar.setCurrentWidget(self.details))
         self.details.dismissed.connect(lambda: self.sidebar.setCurrentWidget(self.outline))
         self.tabs = DocumentTabs()
@@ -166,8 +189,19 @@ class WorkspacePage(QSplitter):
         shell.pages.addWidget(self)
 
     # 仅更新当前页显示，不用全局任务的临时状态推断是否已经落盘。
-    def status(self, text, failed):
+    def status(self, text, failed, bridge, tokens, busy):
         self.state.setText(text)
+        self.state.setAccessibleName(text)
+        glyph = "warning" if failed else "clock" if busy else "pending" if bridge.dirty else "saved"
+        color = tokens["error" if failed else "link"]
+        self.indicator.setPixmap(icon(glyph, color).pixmap(M["icon"], M["icon"]))
+        stats = self.tr("{} 字     {} 字符     {} 行").format(*bridge.counts) if bridge.counts else self.tr("统计中…")
+        self.counts.setText(stats)
+        self.counts.setAccessibleName(stats)
+        mode = self.tr("即时渲染") if bridge.mode == "ir" else self.tr("Markdown 源码")
+        self.mode.setText(mode if bridge.loaded else self.tr("载入中…"))
+        self.mode.setAccessibleName(self.tr("当前模式，{}，点击切换").format(self.mode.text()))
+        self.mode.setEnabled(bridge.loaded)
         self.retry.setVisible(failed)
         for widget, key, value in ((self.strip, "panel", "failure" if failed else "normal"),
                                    (self.state, "role", "error" if failed else "muted")):

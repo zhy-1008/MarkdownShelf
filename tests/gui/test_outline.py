@@ -116,7 +116,7 @@ def test_outline_reopen(desktop, qtbot, mode):
     choose(qtbot, page.outline, 3)
     qtbot.waitUntil(lambda: view.bridge.current_heading == 3 and view.bridge.viewport["scroll"] > 0)
     page.outline.items[0].setExpanded(False)
-    page.moveSplitter(page.width() - 272, 1)
+    page.splitter.moveSplitter(page.splitter.width() - 272, 1)
     width = page.sidebar.width()
     shelf.page.switches[1].click()
     assert page.sidebar.isHidden()

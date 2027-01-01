@@ -105,6 +105,14 @@ def decode_headings(rows, text):
 
 # 单个页面在 Qt 主线程持有的会话。只暴露初始化参数和固定 JSON 事件入口，不写业务文件。
 class EditorBridge(QObject):
+    # 当前缓冲的字数、字符数和行数，尚未收到当前序号数据时为空。
+    counts: tuple[int, int, int] | None = None
+    # Web 编辑线程完成当前序号的统计，通知可见页刷新。
+    counted = Signal()
+    # 换行的格式工具栏占用高度，单位为逻辑像素。
+    toolbar_height = 0
+    # 工具栏实际高度变化时重新锚定查找栏。
+    toolbar_resized = Signal()
     # 已校验的外链表单初值与源码编辑区间，均限当前序号。
     edit_external = Signal(str, str, list)
     # 只分发当前缓冲中实际存在的合法网页地址。
@@ -255,6 +263,11 @@ class EditorBridge(QObject):
         self._send("goto_heading", heading_id=index, offset=self.headings[index].offset)
         return True
 
+    # 沿用 Web 端已有的输入法与缓冲切换保护，模式只以 viewport 回复为准。
+    def toggle_mode(self):
+        if self.loaded and not self._closed:
+            self._send("toggle_mode")
+
     # 表单确认后只替换捕获的同序号源码范围，晚到结果不能作用于新输入。
     def apply_external(self, seq, position, title, uri):
         if (self._closed or not self.loaded or self.edit_seq != seq or position is None
@@ -360,6 +373,21 @@ class EditorBridge(QObject):
                 self._finding = None
                 self.mode_changed.emit()
             return True
+        if kind == "statistics" and event.keys() == {"words", "characters", "lines"} and self.loaded:
+            words, characters, lines = (event[k] for k in ("words", "characters", "lines"))
+            if (not all(type(v) is int for v in (words, characters, lines)) or not 0 <= words <= characters
+                    or characters != len(self.markdown) or lines != 1 + self.markdown.count("\n")):
+                return False
+            self.counts = (words, characters, lines)
+            self.counted.emit()
+            return True
+        if kind == "toolbar_height" and event.keys() == {"height"} and self.loaded:
+            height = event["height"]
+            if type(height) is not int or not 0 < height <= 1024:
+                return False
+            self.toolbar_height = height
+            self.toolbar_resized.emit()
+            return True
         if kind == "edit_external" and event.keys() == {"title", "uri", "position"} and self.loaded:
             title, uri, position = event["title"], event["uri"], event["position"]
             if (position is None or not _valid_position(self.markdown, position)
@@ -441,6 +469,7 @@ class EditorBridge(QObject):
             if text == self.markdown:
                 return False
             self.markdown, self.edit_seq = text, seq
+            self.counts = None
             self.flushed = None
         elif text == self.markdown:
             self.flushed = (request, seq, position)

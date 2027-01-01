@@ -83,11 +83,21 @@ async function start(bridge, config) {
         return true;
     }
 
+    // 快速输入期间只处理最后一版，不在主窗口重新分词或跨桥传回正文。
+    let statisticsTimer;
+
+    // 发送当前序号的统计，事件不附带正文。
+    function reportStatistics() {
+        send("statistics", statistics(session.markdown));
+    }
+
     // 原生输入和格式操作都经由同一条连续序号通道通知桌面。
     function publish(text) {
         session.markdown = text;
         session.edit_seq++;
         finder.clear();
+        clearTimeout(statisticsTimer);
+        statisticsTimer = setTimeout(reportStatistics, 80);
         outline.schedule();
         toolbar.get("undo").disabled = !undo.length;
         toolbar.get("redo").disabled = !redo.length;
@@ -353,6 +363,11 @@ async function start(bridge, config) {
                 if (command.viewport) positions.set(command.viewport.mode, command.viewport);
                 present(command.viewport?.mode === "source");
                 session.loaded = true;
+                reportStatistics();
+                const header = document.querySelector("header");
+                new ResizeObserver(() => {
+                    send("toolbar_height", {height: header.offsetHeight});
+                }).observe(header);
                 rendered.disabled = plain.disabled = false;
                 send("diagnostic", {code: "EditorReady"});
                 // 首次主题确认表示正文已按指定样式完成布局，保持桌面启动探测的就绪语义。
@@ -365,6 +380,9 @@ async function start(bridge, config) {
                     send("flush_result", {request_id: command.request_id,
                         markdown: session.markdown, position: position()});
                 }
+                break;
+            case "toggle_mode":
+                switchMode(sourcePane.hidden);
                 break;
             case "apply_external":
                 if (capture() && command.edit_seq === session.edit_seq) {
@@ -379,6 +397,7 @@ async function start(bridge, config) {
                 break;
             case "find":
                 if (command.action === "clear" || (capture() && command.edit_seq === session.edit_seq)) {
+                    document.body.classList.toggle("finding", command.action !== "clear");
                     finder.run(command);
                 }
                 break;
