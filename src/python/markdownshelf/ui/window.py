@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QToolButton, QVBoxLayout, QWidget
 
+from ..app.commands import Commands
 from ..app.diagnostics import EventLogger
 from ..i18n import error_text
 from ..jobs import JobDispatcher, JobState, JobUpdate, Phase
@@ -9,6 +10,8 @@ from ..jobs import JobDispatcher, JobState, JobUpdate, Phase
 
 # 主线程拥有的顶层窗口。子控件由 Qt 对象树回收，窗口不访问文档库。
 class MainWindow(QMainWindow):
+    # 与本窗口同寿命的固定命令路由。
+    commands: Commands
     # 编辑工作区关窗前的最终检查，未打开文档库时为空。
     close_guard = None
     # 销毁控件前通知当前工作区保存视图。
@@ -34,6 +37,7 @@ class MainWindow(QMainWindow):
     def __init__(self, logger: EventLogger | None) -> None:
         super().__init__()
         self.logger = logger
+        self.commands = Commands(self)
         self.setWindowTitle("MarkdownShelf")
         self.resize(960, 640)
         pane = QWidget(self)

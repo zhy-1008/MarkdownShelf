@@ -136,8 +136,6 @@ class Documents(QListView):
     multi: bool
     # 连选起点随模型重置和 Esc 清除。
     anchor: int | None
-    # 选择筛选范围内尚未装入的文档。
-    all_requested = Signal()
     # 退出批量命令栏。
     cleared = Signal()
     # 当前是否按多列排列。
@@ -273,16 +271,13 @@ class Documents(QListView):
         self.viewport().update()
         event.accept()
 
-    # 全选交给控制器补齐分页；文本框和弹窗的快捷键不经过此视图。
+    # 回车与双击发出同一标识，空选择时不打开文档。
+    def open_current(self):
+        if self.currentIndex().isValid():
+            self.opened.emit(self.currentIndex().data(Qt.ItemDataRole.UserRole).uuid)
+
+    # 方向键保留原生移动与连选起点，固定键位由窗口命令表提前处理。
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.reset_selection()
-        elif event.key() == Qt.Key.Key_A and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
-            self.all_requested.emit()
-        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if self.currentIndex().isValid():
-                self.opened.emit(self.currentIndex().data(Qt.ItemDataRole.UserRole).uuid)
-        else:
-            super().keyPressEvent(event)
-            if not event.modifiers() and self.currentIndex().isValid():
-                self.anchor = self.currentIndex().row()
+        super().keyPressEvent(event)
+        if not event.modifiers() and self.currentIndex().isValid():
+            self.anchor = self.currentIndex().row()

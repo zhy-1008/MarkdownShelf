@@ -158,6 +158,7 @@ def test_complex_roundtrip_and_replay(open_editor, qtbot):
     bridge = view.bridge
     config = json.loads(bridge.bootstrap())
     config.pop("language")
+    config.pop("keys")
     for generation in (0, config["editor_generation"]):
         bridge.command.emit(json.dumps({
             **config, "kind": "load", "edit_seq": 0, "markdown": "旧正文",
@@ -179,6 +180,7 @@ def test_channel_rejects_stale_events(open_editor, qtbot):
             editor.bootstrap(raw => {
                 const config = JSON.parse(raw);
                 delete config.language;
+                delete config.keys;
                 const message = {...config, edit_seq: 1, kind: "changed", markdown: "错误", position: null};
                 for (const change of [{protocol_version: 0}, {editor_generation: 0},
                     {edit_seq: 2}, {position: [1, 2, 3]}, {extra: 1}]) {

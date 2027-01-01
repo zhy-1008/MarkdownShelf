@@ -3,7 +3,6 @@ from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QObject, QProcess
-from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from _markdownshelf_core import Library, LibraryError
@@ -50,7 +49,7 @@ class Libraries(QObject):
         self.window, self.executable, self.themes = window, executable, themes
         self.owner = self.shelf = None
         self.forwarded = self.failed = False
-        QShortcut(QKeySequence.StandardKey.Open, window, activated=self.choose)
+        window.commands.handlers["open"] = self.choose
 
     # 仅展示固定错误，避免暴露底层异常。
     def _error(self, error):

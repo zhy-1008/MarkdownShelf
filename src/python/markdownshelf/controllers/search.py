@@ -1,5 +1,4 @@
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, QTimer, Qt
-from PySide6.QtGui import QShortcut
 
 from _markdownshelf_core import SearchQuery, SortSpec
 
@@ -63,8 +62,6 @@ class SearchController(QObject):
         self.tab.clicked.connect(self.show)
         self.edit.installEventFilter(self)
         self.edit.textChanged.connect(self.input)
-        self.edit.returnPressed.connect(self.request)
-        QShortcut("Ctrl+Shift+F", shelf.page, activated=self.show)
         page.changed.connect(self.request)
         page.clear.clicked.connect(self.clear)
         page.more.clicked.connect(lambda: self.request(self.model.cursor))

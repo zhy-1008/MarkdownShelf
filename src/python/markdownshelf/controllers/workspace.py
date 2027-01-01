@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from PySide6.QtCore import QEventLoop, QObject, QSignalBlocker, QTimer
-from PySide6.QtGui import QGuiApplication, QShortcut
+from PySide6.QtGui import QGuiApplication
 
 from _markdownshelf_core import EditToken, LibraryError, ListQuery
 
@@ -105,7 +105,7 @@ class Workspace(QObject):
     # 隐藏编辑右栏时保留的最后有效宽度，单位为逻辑像素。
     side_width = M["leftWidth"]
 
-    # 注册窗口级页签键位和编辑页属性操作，启动后等首次导航查询交付。
+    # 连接页签和编辑页属性操作，启动后等首次导航查询交付。
     def __init__(self, shelf, themes):
         super().__init__(shelf)
         self.shelf, self.themes = shelf, themes
@@ -127,9 +127,6 @@ class Workspace(QObject):
         shelf.page.pages.currentChanged.connect(self.page_changed)
         themes.autosave_changed.connect(self._policy)
         self.page.retry.clicked.connect(lambda: self.manual(retry=True))
-        QShortcut("Ctrl+S", shelf.page, activated=self.manual)
-        QShortcut("Ctrl+F", self.page, activated=self.find)
-        QShortcut("Esc", self.page.find, activated=lambda: self.page.find.step("clear"))
         self.page.outline.jump.connect(self.jump)
         self.page.splitter.splitterMoved.connect(self._width)
         self.page.tabs.chosen.connect(self.open)
@@ -139,9 +136,6 @@ class Workspace(QObject):
         self.page.details.favorite.connect(shelf.favorite)
         shelf.taxonomy_changed.connect(self.refresh)
         shelf.window.close_guard = self.can_close
-        QShortcut("Ctrl+Tab", shelf.page, activated=lambda: self.cycle(1))
-        QShortcut("Ctrl+Shift+Tab", shelf.page, activated=lambda: self.cycle(-1))
-        QShortcut("Ctrl+W", shelf.page, activated=lambda: self.remove([self.current]) if self.active() else None)
 
     # 主题改变时只更新活动页的图标和文案，连接寿命随工作区。
     def refresh_status(self):
@@ -270,7 +264,7 @@ class Workspace(QObject):
     def cycle(self, delta):
         keys = list(self.tabs)
         if keys:
-            index = keys.index(self.current) if self.current in keys else -1
+            index = keys.index(self.current) if self.current in keys else (-1 if delta > 0 else 0)
             self.open(keys[(index + delta) % len(keys)])
 
     # 保持标签栏选中项与实际已激活编辑器一致。
@@ -523,7 +517,7 @@ class Workspace(QObject):
             self.tabs[key] = Tab(item, position, view, SaveSession(self, view.bridge, item),
                                  existing.collapsed if existing else set())
             view.bridge.outline_changed.connect(lambda: self.outline(key, view))
-            view.bridge.open_find.connect(lambda: self.find(view))
+            view.bridge.open_find.connect(lambda: self.shelf.window.commands.invoke("find") if view.isVisible() else None)
             view.bridge.mode_changed.connect(lambda: self.describe(key))
             view.bridge.counted.connect(lambda: self.describe(key))
             tab = self.tabs[key]

@@ -502,19 +502,14 @@ async function start(bridge, config) {
     area.addEventListener("scroll", scheduleViewport);
     // 禁止绕过适配器的模式快捷键、富文本粘贴、拖入文件及页面内导航。
     document.addEventListener("keydown", event => {
-        if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.isComposing && !composing
-            && (pre.contains(event.target) || area === event.target)) {
-            if (event.code === "KeyF") {
+        // 仅消费桌面注册的编辑命令，窗口命令在 Qt 层已处理。组字时禁止格式命令触发第二次输入。
+        if (!event.defaultPrevented && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+            && (pre.contains(event.target) || area === event.target) && /^Key[A-Z]$/.test(event.code)) {
+            const command = config.keys?.["Ctrl+" + event.code.slice(3)];
+            if (["bold", "undo", "redo"].includes(command)) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                send("open_find");
-                return;
-            }
-            const command = {KeyB: "bold", KeyZ: "undo", KeyY: "redo"}[event.code];
-            if (command) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-                execute(command);
+                if (!event.isComposing && !composing && !event.repeat) execute(command);
                 return;
             }
         }

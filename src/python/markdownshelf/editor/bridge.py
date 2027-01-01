@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from ..app.commands import COMMANDS
 from ..i18n import web_language
 from .segments import Segments
 from .links import browser_url, document_key
@@ -224,7 +225,8 @@ class EditorBridge(QObject):
         language = web_language()
         if managed:
             language["session"] = self.tr("本地文档")
-        self._config = json.dumps({**self._identity, "language": language})
+        keys = {c.key: c.name for c in COMMANDS if c.scope == "web"}
+        self._config = json.dumps({**self._identity, "language": language, "keys": keys})
         self.ready = self._closed = False
         self.segments, self._markdown = segments, markdown
         self.edit_seq = self.saved_seq = self._request = 0

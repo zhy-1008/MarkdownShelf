@@ -35,6 +35,7 @@ def encode(**payload):
 # 验证未就绪、错文档、代次、编辑序号、重复键和宽松类型均不能替换当前缓冲。
 def test_reject_invalid_events(bridge):
     change = SAMPLE["changed"]
+    assert json.loads(bridge.bootstrap())["keys"] == SAMPLE["keys"]
     assert not bridge.post(encode(**change))
     assert bridge.post(encode(kind="ready"))
     assert not bridge.post(encode(kind="ready"))

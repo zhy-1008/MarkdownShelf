@@ -2,7 +2,6 @@ import json
 from uuid import UUID
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
-from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import QComboBox
 
 from _markdownshelf_core import (
@@ -136,7 +135,6 @@ class ShelfController(QObject):
         page.view.verticalScrollBar().valueChanged.connect(self.more)
         page.view.cleared.connect(self.cancel_selection)
         page.multiple.clicked.connect(self.multi)
-        page.view.all_requested.connect(self.select_all)
         page.commands["clear"].clicked.connect(page.view.reset_selection)
         page.commands["all"].clicked.connect(self.select_all)
         for command in ("move", "favorite", "tags"):
@@ -148,13 +146,11 @@ class ShelfController(QObject):
         page.details.favorite.connect(self.favorite)
         page.create_requested.connect(self.create)
         page.sort_requested.connect(self.sort)
-        QShortcut("Ctrl+N", page, activated=self.create)
-        QShortcut("Ctrl+\\", page, activated=lambda: page.toggle(0))
-        QShortcut("Ctrl+Shift+E", page, activated=self.home)
         self._restore()
         self.tag_manager = TagController(self)
         self.search = SearchController(self, session, themes)
         self.workspace = Workspace(self, themes)
+        window.commands.attach(self)
         self.refresh_navigation()
 
     # 状态只接受有界尺寸、枚举及有效实体，配置损坏不影响业务内容。

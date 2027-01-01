@@ -1,5 +1,4 @@
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QShortcut
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout
 
 from .base import Button, chip, field, label
@@ -47,10 +46,6 @@ class FindBar(QFrame):
         self.query.textChanged.connect(self.refresh)
         self.case.toggled.connect(self.refresh)
         self.whole.toggled.connect(self.refresh)
-        for key in ("Return", "Enter", "Shift+Return", "Shift+Enter"):
-            action = "previous" if key.startswith("Shift") else "next"
-            shortcut = QShortcut(key, self, activated=lambda name=action: self.step(name))
-            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.hide()
 
     # 跟随编辑区宽度和实际工具栏高度定位，不参与正文布局。
