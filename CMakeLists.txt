@@ -63,9 +63,11 @@ markdownshelf_fetch(md4c md4c-0.5.2.tar.gz
     55d0111d48fb11883aaee91465e642b8b640775a4d6993c2d0e7a8092758ef21 SOURCE_SUBDIR no-cmake)
 FetchContent_GetProperties(utf8proc SOURCE_DIR utf8_dir)
 FetchContent_GetProperties(md4c SOURCE_DIR md_dir)
-add_library(markdownshelf_text OBJECT "${utf8_dir}/utf8proc.c" "${md_dir}/src/md4c.c")
+# 锁定的 MD4C 回调会解转义，原始地址不能靠搜索还原。只在构建树附带解析器已有的源码区间。
+include(src/core/transfer/md4c_ranges.cmake)
+add_library(markdownshelf_text OBJECT "${utf8_dir}/utf8proc.c" "${md_generated}/md4c.c")
 target_compile_definitions(markdownshelf_text PUBLIC UTF8PROC_STATIC)
-target_include_directories(markdownshelf_text SYSTEM INTERFACE "${utf8_dir}" "${md_dir}/src")
+target_include_directories(markdownshelf_text SYSTEM INTERFACE "${utf8_dir}" "${md_generated}")
 install(FILES "${utf8_dir}/LICENSE.md" DESTINATION licenses RENAME utf8proc.md)
 install(FILES "${md_dir}/LICENSE.md" DESTINATION licenses RENAME md4c.md)
 
@@ -79,6 +81,11 @@ file(READ "${content_sql_path}" markdownshelf_content_sql)
 configure_file(src/core/migrations/initial_sql.h.in generated/initial_sql.h @ONLY)
 set_property(SOURCE src/core/domain/library.cpp APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_BINARY_DIR}/generated/initial_sql.h")
+
+# 本机中文 MSVC 的 /showIncludes 前缀在部分 Ninja 版本下无法识别，显式同步跨目标值类型。
+set_property(SOURCE src/core/transfer/source.cpp src/core/transfer/markdown.cpp src/core/transfer/import.cpp
+    src/bindings/transfer.cpp tests/cpp/test_transfer.cpp APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/include/markdownshelf/transfer.h")
 
 add_library(markdownshelf_core STATIC
     src/core/abi_probe.cpp
@@ -96,6 +103,8 @@ add_library(markdownshelf_core STATIC
     src/core/domain/drafts.cpp
     src/core/assets/assets.cpp
     src/core/transfer/source.cpp
+    src/core/transfer/markdown.cpp
+    src/core/transfer/import.cpp
     src/core/domain/document_tags.cpp
     src/core/domain/categories.cpp
     src/core/domain/settings.cpp

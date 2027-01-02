@@ -1,6 +1,7 @@
 #include "source.h"
 #include "../domain/content.h"
 #include "../platform/library_files_win.h"
+#include "markdown.h"
 #include <algorithm>
 #include <climits>
 #include <cstring>
@@ -218,7 +219,8 @@ ImportPlan Import::plan(const std::vector<fs::path> &sources, const ImportOption
     if (sources.empty() || (options.encoding != "UTF-8" && options.encoding != "GB18030" &&
                             options.encoding != "Big5"))
         throw LibraryError(Code::invalid_input, "import.options");
-    ImportPlan plan{detail::make_uuid(), session_.info().library_uuid, options.encoding, {}};
+    ImportPlan plan{detail::make_uuid(), session_.info().library_uuid, options.encoding, {}, 0, {}};
+    std::set<fs::path> images;
     auto rows = transfer::enumerate(sources, token, progress);
     std::map<std::string, std::size_t> identities;
     std::map<std::string, std::vector<std::size_t>> hashes;
@@ -255,6 +257,14 @@ ImportPlan Import::plan(const std::vector<fs::path> &sources, const ImportOption
                         if (!item.duplicate_of)
                             prior.push_back(plan.items.size());
                         transfer::compare(db, item, text, originals);
+                        item.references = transfer::references(text);
+                        for (const auto &ref : item.references) {
+                            if (ref.image) {
+                                if (auto file = transfer::local_path(item.source_path, ref.url))
+                                    images.insert(*file);
+                            } else if (transfer::internal(ref.url))
+                                ++plan.links;
+                        }
                     } catch (const LibraryError &error) {
                         if (error.code() == Code::cancelled)
                             throw;
@@ -277,6 +287,7 @@ ImportPlan Import::plan(const std::vector<fs::path> &sources, const ImportOption
         progress(rows.size(), rows.size());
     if (token)
         token->check();
+    plan.images.assign(images.begin(), images.end());
     return plan;
 }
 } // namespace markdownshelf

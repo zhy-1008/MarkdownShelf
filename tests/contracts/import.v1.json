@@ -2,6 +2,9 @@
   "encodings": ["UTF-8", "GB18030", "Big5"],
   "extensions": [".md", ".markdown", ".txt"],
   "actions": ["create", "skip", "update"],
+  "statuses": ["committed", "skipped", "failed", "cancelled"],
+  "link_states": ["converted", "unrecognized", "target_missing", "unsupported_format", "already_valid"],
+  "issue": {"line": 4, "column": 9, "reason": "image.missing", "address": "missing\\(1\\).png"},
   "cancel": "Cancelled",
   "empty_title": "InvalidInput"
 }

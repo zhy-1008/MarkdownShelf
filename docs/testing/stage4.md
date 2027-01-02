@@ -25,3 +25,4 @@ git diff --cached --check
 | 功能 | 测试 | CTest | pytest | 讲解与证据 |
 | --- | --- | ---: | ---: | --- |
 | P4.1 导入扫描、标题可编辑预览和查重计划 | T07 | 56 | 261 | [讲解](../development/P4.1_import_plan.md) · [验证](../testing/P4.1_import_plan.md) |
+| P4.2 导入提交、图片与内部链接转换及精确报告 | T07、T14、T17 | 57 | 269 | [讲解](../development/P4.2_import.md) · [验证](../testing/P4.2_import.md) |

@@ -135,8 +135,12 @@ int collect_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *context
     return 0;
 }
 
+} // namespace
+
+using detail::excerpt;
+
 // 保存时解析一次，分页不会把整篇正文载入列表。
-std::string excerpt(const std::string &text) {
+std::string detail::excerpt(const std::string &text) {
     Excerpt out;
     MD_PARSER parser{};
     parser.flags = MD_DIALECT_GITHUB;
@@ -150,8 +154,6 @@ std::string excerpt(const std::string &text) {
     }
     return {out.data.data(), out.used};
 }
-
-} // namespace
 
 namespace detail {
 // 详情与列表共用前十列，列表 SQL 永远不选择完整正文。

@@ -141,6 +141,12 @@ class JobContext:
                 raise RuntimeError("job.already_publishing")
             self._progress = progress
 
+    # 传输核心自行检查原子令牌。取消时停止更新进度，允许其返回已提交范围。
+    def transfer_progress(self, done: int, total: int) -> None:
+        with self._lock:
+            if not self._stop.is_set():
+                self._progress = Progress(Phase.PROCESS, done, total)
+
     # 把最后一次不可撤销操作作为返回值交给调度器。锁外执行，异常仍按失败交付。
     def publish(self, action: Callable[[], object]) -> object:
         with self._lock:

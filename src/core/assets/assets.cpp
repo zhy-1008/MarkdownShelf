@@ -282,6 +282,11 @@ DELETE FROM asset_pending WHERE uuid IN (SELECT uuid FROM asset_gc);
 }
 } // namespace
 
+// 导入覆盖前也需要建立版本表，即使旧正文没有任何图片。
+void detail::ensure_assets(db::Connection &db) {
+    ensure(db);
+}
+
 // 用 MD4C 解析代替扫描 URI 字符串，去重后在调用者事务内提升候选并替换关联。
 void detail::link_assets(db::Connection &db, const LibraryInfo &info, Id id, bool draft,
                          const std::string &text, const EditToken &token,

@@ -1,19 +1,51 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QFileDialog, QTableView, QAbstractItemView
+from PySide6.QtWidgets import QComboBox, QFileDialog, QTableView, QAbstractItemView, QPlainTextEdit
 
 from ...models.imports import Candidates
 from ..components.base import Dialog, Button, label, bar, menu
 from ..theme.tokens import METRICS as M
 
 
+# 主线程的传输表单，取消后等待后台清理，避免窗口关闭时丢失已经提交的范围。
+class TransferDialog(Dialog):
+    # 当前操作的取消入口，空闲时允许直接关闭。
+    stop = None
+    # 最终报告，仅显示纯文本。
+    report = None
+    # 共用的阶段与错误反馈。
+    status: object
+    # 运行时禁止改动预览选项。
+    controls: object
+
+    # 拒绝、Esc 和系统关闭统一经过当前作业的取消边界。
+    def reject(self):
+        if self.stop:
+            self.stop()
+        else:
+            super().reject()
+
+    # 报告按行列出源路径、问题和每项终态，私密地址不送入日志。
+    def show_report(self, summary, lines):
+        self.controls.hide()
+        self.confirm.hide()
+        self.status.setText(summary)
+        self.report = QPlainTextEdit()
+        self.report.setAccessibleName(self.tr("处理详情"))
+        self.report.setReadOnly(True)
+        self.report.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.report.setPlainText("\n".join(lines))
+        self.body.addWidget(self.report, 1)
+        self.actions.itemAt(self.actions.count() - 2).widget().setText(self.tr("关闭"))
+
+
 # 主线程的导入表单。只维护选择和编辑，扫描与持久化由控制器调度。
-class ImportDialog(Dialog):
+class ImportDialog(TransferDialog):
     # 多选文件和目录按次累加。
     sources: list
     # 无 BOM 文件的解码选项。
     encoding: QComboBox
-    # 列表下方的状态与路径反馈。
-    status: object
+    # 本地图片读取清单。
+    images: QPlainTextEdit
     # 统一分类选择器。
     category: QComboBox
     # 批次标签复选菜单。
@@ -24,14 +56,14 @@ class ImportDialog(Dialog):
     table: QTableView
     # 单行已有目标选择器。
     target: QComboBox
-    # 扫描时冻结的输入区。
-    controls: object
+    # 表单确认入口。
+    submit: object
     # 重新扫描按钮。
     scan: Button
 
     # 复用天蓝基础控件，窗口宽度不足时保留表格横向滚动。
     def __init__(self, parent, category, tags):
-        super().__init__(parent, self.tr("批量导入"), self.tr("重新预览"))
+        super().__init__(parent, self.tr("批量导入"), self.tr("开始导入"))
         self.resize(M["welcomeWidth"] * 2, M["bar"] * 10)
         self.sources = []
         self.controls = bar(self.tr("导入选项"), True)
@@ -53,9 +85,16 @@ class ImportDialog(Dialog):
             action.setCheckable(True)
         picker.setMenu(self.tags)
         picker.setEnabled(bool(self.tags.actions()))
-        self.scan = self.confirm
+        self.images = QPlainTextEdit()
+        self.images.setAccessibleName(self.tr("可能读取的本地图片"))
+        self.images.setReadOnly(True)
+        self.images.setMaximumHeight(M["control"] * 2)
+        self.images.hide()
+        self.confirm.setEnabled(False)
+        self.scan = Button(self.tr("重新预览"), "flat")
+        self.scan.clicked.connect(self.rescan)
         self.scan.setEnabled(False)
-        for widget in (files, folder, self.encoding, category, picker):
+        for widget in (files, folder, self.encoding, category, picker, self.scan):
             top.layout().addWidget(widget)
         self.table = QTableView()
         self.model = Candidates(self)
@@ -79,6 +118,7 @@ class ImportDialog(Dialog):
         self.target.setMinimumContentsLength(8)
         self.target.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.target.activated.connect(self.choose_target)
+        self.controls.layout().addWidget(self.images)
         decisions.layout().addWidget(self.target, 1)
         self.status = label(self.tr("添加 Markdown 或 TXT 文件。文件夹会自动扫描子目录，原文件不会改动。"), "muted")
         self.status.setWordWrap(True)
@@ -127,6 +167,12 @@ class ImportDialog(Dialog):
 
     # 点击按钮或键盘触发均先让表格编辑器交出当前输入。
     def accept(self):
+        if not self.stop and not self.report and self.confirm.isEnabled():
+            self.table.setFocus(Qt.FocusReason.OtherFocusReason)
+            self.submit()
+
+    # 重算时同样必须接收最后一行输入。
+    def rescan(self):
         self.table.setFocus(Qt.FocusReason.OtherFocusReason)
         self.request_scan()
 

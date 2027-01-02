@@ -25,6 +25,32 @@ struct ImportMatch {
     std::int64_t revision;
 };
 
+// 一个 Markdown 节点的源码范围，全部偏移均为 LF 原文的零基 UTF-8 字节。
+struct Reference {
+    // 真值为图片，否则为普通链接。
+    bool image;
+    // 整个引用的开始位置。
+    std::size_t begin;
+    // 整个引用的结束位置，不含此字节。
+    std::size_t end;
+    // 可见文字的开始位置。
+    std::size_t label_begin;
+    // 可见文字的结束位置。
+    std::size_t label_end;
+    // 地址首字节，可落在单独的引用定义中。
+    std::size_t first;
+    // 地址尾后位置。
+    std::size_t last;
+    // 未解转义的地址。
+    std::string raw;
+    // 解析器解转义后的地址。
+    std::string url;
+    // 原始目的地址所在行，从一开始。
+    std::size_t line;
+    // 行内 Unicode 码点列，从一开始。
+    std::size_t column;
+};
+
 // 自有值描述一个来源。正文按需重读，不在预览中积累整批内容。
 struct ImportCandidate {
     // 仅本次计划有效的行身份。
@@ -45,6 +71,8 @@ struct ImportCandidate {
     std::optional<std::filesystem::path> duplicate_of;
     // 标题相同的匹配对象也分别保留。
     std::vector<ImportMatch> matches;
+    // 用于按来源建立依赖图的真实 Markdown 引用。
+    std::vector<Reference> references;
     // 来源读取失败的消息键，成功时为空。
     std::string error;
 };
@@ -59,7 +87,80 @@ struct ImportPlan {
     std::string encoding;
     // 确定顺序的候选及错误行。
     std::vector<ImportCandidate> items;
+    // 非网页的待分析文档链接数。
+    std::size_t links = 0;
+    // 预览列出所有将尝试读取的本地图片绝对路径，含外部目录。
+    std::vector<std::filesystem::path> images;
 };
+
+// 用户最终确认的单行决策，必须按候选身份提交。
+struct ImportResolution {
+    // 来源计划中的行 UUID。
+    std::string candidate_id;
+    // create、skip 或 update。
+    std::string action;
+    // 更新或明确映射已跳过的文档时指定目标。
+    std::optional<std::string> target_uuid;
+    // 仅按预览时的版本处理。
+    std::optional<std::int64_t> revision;
+    // 未填写保留缺省策略，显式空值无效。
+    std::optional<std::string> title_override;
+};
+
+// 报告中的可定位问题，路径与地址只在本机结果页展示。
+struct TransferIssue {
+    // 所属来源或导出相对路径。
+    std::filesystem::path source_path;
+    // 一基行。
+    std::size_t line;
+    // 一基码点列。
+    std::size_t column;
+    // 原始地址。
+    std::string address;
+    // 互斥状态码。
+    std::string status;
+    // 供界面本地化的原因键。
+    std::string reason;
+};
+
+// 单篇文档的最终状态，与汇总共同交付主线程。
+struct TransferItem {
+    // 来源或导出位置。
+    std::filesystem::path path;
+    // 目标身份，未写入时可为空。
+    std::string uuid;
+    // 成功、跳过、失败或取消。
+    std::string status;
+    // 失败或跳过的具体消息键。
+    std::string reason;
+    // 所属事务是否已回滚。
+    bool rolled_back = false;
+};
+
+// 独立的最终报告，只累计已提交的文档。
+struct TransferReport {
+    // 按预览顺序返回每项终态。
+    std::vector<TransferItem> items;
+    // 互斥状态与原样保留合计。
+    std::map<std::string, std::size_t> link_summary{
+        {"converted", 0},          {"already_valid", 0}, {"target_missing", 0},
+        {"unsupported_format", 0}, {"unrecognized", 0},  {"retained_original", 0}};
+    // 未改写文档链接的定位与原因。
+    std::vector<TransferIssue> link_issues;
+    // 缺失、损坏和离线图片的定位与原因。
+    std::vector<TransferIssue> image_issues;
+    // 改写的图片引用次数。
+    std::size_t images = 0;
+    // 成功提交的文档数。
+    std::size_t committed = 0;
+    // 最终是否因取消而提前结束。
+    bool cancelled = false;
+    // 清理失败时提示下次开库重试。
+    bool cleanup_pending = false;
+};
+
+// 图片解码器借用字节并在后台验证，拒绝时保留原引用。
+using ImageCheck = std::function<bool(const std::string &)>;
 
 // 无状态导入服务，调用线程借用存活的独占库会话，不缓存 Qt 对象。
 class Import {
@@ -74,6 +175,11 @@ class Import {
     static std::string title(const ImportCandidate &item,
                              const std::optional<std::string> &override_title,
                              const ImportMatch *target = nullptr);
+    // 仅接受本库当前计划的一整套决策，逐连通组事务提交并返回取消前的精确结果。
+    TransferReport commit(const ImportPlan &plan, const std::vector<ImportResolution> &resolutions,
+                          std::optional<std::string> category = {},
+                          const std::vector<std::string> &tags = {}, CancelToken *token = nullptr,
+                          const TransferProgress &progress = {}, const ImageCheck &check = {});
 
   private:
     // 服务不拥有库连接，所有读写都通过会话。

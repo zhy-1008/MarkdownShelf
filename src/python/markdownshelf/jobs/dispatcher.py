@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
-from _markdownshelf_core import LibraryError
+from _markdownshelf_core import LibraryError, TransferReport
 
 from .protocol import Cancelled, JobContext, JobError, JobState, JobTicket, JobUpdate, Progress
 
@@ -141,7 +141,9 @@ class JobDispatcher(QObject):
                 result = job.future.result()
                 del self._jobs[ticket]
                 if state is JobState.CANCELLING:
-                    result = JobUpdate(ticket, JobState.CANCELLED, progress)
+                    # 导入可能已有持久化的连通组，保留精确报告，普通任务仍丢弃迟到结果。
+                    if not isinstance(result.value, TransferReport):
+                        result = JobUpdate(ticket, JobState.CANCELLED, progress)
                 self.updated.emit(result)
             elif (state, progress) != (job.last.state, job.last.progress):
                 job.last = JobUpdate(ticket, state, progress)

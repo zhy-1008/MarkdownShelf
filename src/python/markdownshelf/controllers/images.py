@@ -65,6 +65,15 @@ def validated(source):
     return data
 
 
+# 导入服务在后台逐张复用插图的解码和安全校验，损坏或不支持的格式保留原引用。
+def valid_image(data):
+    try:
+        validated(data)
+        return True
+    except (ValueError, ElementTree.ParseError, OverflowError):
+        return False
+
+
 # 由窗口在主线程持有，资源服务和作业 ID 按值交给工作线程。
 class Images(QObject):
     # 同库工作区，负责提交作业和检查当前页。

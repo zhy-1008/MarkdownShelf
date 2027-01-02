@@ -37,6 +37,10 @@ std::string name_key(const std::string &name);
 std::string digest(std::string &text);
 // 验证正文 UTF-8 并将换行规范化为 LF。
 void normalize(std::string &text);
+// 返回按可见码点截断的 Markdown 纯文本摘要。
+std::string excerpt(const std::string &text);
+// 在写事务内确保版本、图片及三种保留关系同时可用。
+void ensure_assets(db::Connection &db);
 // 校验字段和方向，将字段转换为受信任的列名。
 std::string sort_column(const SortSpec &sort);
 // 从当前事务取得库默认排序，避免搜索另起读快照。
