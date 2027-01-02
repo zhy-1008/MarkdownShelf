@@ -178,3 +178,50 @@ class ImportDialog(TransferDialog):
 
     # 控制器在显示前绑定扫描入口。
     request_scan: object
+
+
+# 主线程的导出预览，只展示实际选择范围的最终文件名。
+class ExportDialog(TransferDialog):
+    # 接收目标目录并重新生成计划的控制器入口。
+    preview: object
+    # 执行最后一次成功预览的控制器入口。
+    submit: object
+    # 只读路径清单。
+    listing: QPlainTextEdit
+    # 目录选择器，允许重选和刷新预览。
+    change: Button
+
+    # 默认禁用发布，只有有效且非空的预览能启用。
+    def __init__(self, parent, title):
+        super().__init__(parent, title, self.tr("确认导出"))
+        self.resize(M["cardWidth"] * 2, M["bar"] * 8)
+        self.controls = bar(self.tr("导出预览"), True)
+        self.body.addWidget(self.controls)
+        info = label(self.tr("仅导出已保存的 Markdown 和引用的图片。将新建独立子目录，重名自动编号。"), "muted")
+        info.setWordWrap(True)
+        self.controls.layout().addWidget(info)
+        self.change = Button(self.tr("选择目标文件夹"), "flat", "folder")
+        self.change.clicked.connect(self.choose)
+        self.controls.layout().addWidget(self.change, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.listing = QPlainTextEdit()
+        self.listing.setAccessibleName(self.tr("将要写出的文件"))
+        self.listing.setReadOnly(True)
+        self.listing.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.controls.layout().addWidget(self.listing, 1)
+        self.status = label("", "muted")
+        self.status.setWordWrap(True)
+        self.body.addWidget(self.status)
+        self.confirm.setEnabled(False)
+
+    # 原生选择器取消不创建任何目录，首次取消时直接退出。
+    def choose(self):
+        folder = QFileDialog.getExistingDirectory(self, self.tr("选择导出位置"))
+        if folder:
+            self.preview(folder)
+        elif not self.confirm.isEnabled() and not self.status.text():
+            self.reject()
+
+    # 回车和按钮都要遵守预览与运行状态。
+    def accept(self):
+        if self.confirm.isEnabled() and not self.stop and not self.report:
+            self.submit()

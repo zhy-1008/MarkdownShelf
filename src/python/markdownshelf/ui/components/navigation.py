@@ -38,7 +38,7 @@ class Categories(QTreeWidget):
         key = item.data(0, Qt.ItemDataRole.UserRole)
         popup = menu(self, item.text(0))
         for action, title in (("child", self.tr("新建子分类")), ("rename", self.tr("重命名")),
-                              ("delete", self.tr("删除分类"))):
+                              ("export", self.tr("导出分类及子分类")), ("delete", self.tr("删除分类"))):
             popup.addAction(title).triggered.connect(
                 lambda _, a=action: self.command.emit(a, key, None, 0))
         popup.exec(self.viewport().mapToGlobal(point))

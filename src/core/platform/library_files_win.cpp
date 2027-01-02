@@ -101,6 +101,8 @@ fs::path extended_path(const fs::path &input) {
     return L"\\\\?\\" + full;
 }
 
+} // namespace
+
 // 从已打开的句柄取得卷和文件 ID。
 FILE_ID_INFO identity_of(HANDLE handle) {
     FILE_ID_INFO id{};
@@ -117,6 +119,7 @@ bool same_identity(const FILE_ID_INFO &first, const FILE_ID_INFO &second) noexce
                        sizeof(first.FileId.Identifier)) == 0;
 }
 
+namespace {
 // 从已经打开的目录句柄取得实际路径和物理身份，仅在成功后接管句柄。
 Directory identify_directory(Handle &&handle) {
     check_entry(handle.get(), true, "library.invalid_directory");
@@ -167,6 +170,8 @@ bool delete_on_close(HANDLE handle) noexcept {
                                       sizeof(disposition)) != 0;
 }
 
+} // namespace
+
 // 直接打开条目，仅当物理身份符合本次创建记录时才删除。
 void delete_created_entry(const fs::path &path, const std::optional<FILE_ID_INFO> &expected) {
     if (expected) {
@@ -178,6 +183,7 @@ void delete_created_entry(const fs::path &path, const std::optional<FILE_ID_INFO
     }
 }
 
+namespace {
 // 对最终目录的名称计算确定性标识，Windows 同名别名使用同一个锁文件。
 std::wstring lock_filename(const fs::path &basename) {
     const auto &name = basename.native();

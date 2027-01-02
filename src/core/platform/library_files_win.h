@@ -49,6 +49,13 @@ void require_directory_access(const Directory &root, DWORD access);
 void check_create_target(const std::filesystem::path &target);
 // 在规范父目录的路径锁文件上取得不共享的句柄，失败抛出 LibraryError。
 Handle lock_library_path(const Directory &root);
+// 在创建句柄仍有效时记录物理身份，若底层卷不支持则抛出库错误。
+FILE_ID_INFO identity_of(HANDLE handle);
+// 比较卷号与完整的文件标识，不依赖文件名。
+bool same_identity(const FILE_ID_INFO &first, const FILE_ID_INFO &second) noexcept;
+// 只删除具有预期身份的条目，缺失或已被替换时跳过，访问失败抛出库错误。
+void delete_created_entry(const std::filesystem::path &path,
+                          const std::optional<FILE_ID_INFO> &expected);
 // 比较目录的实际卷和文件 ID。
 bool same_directory(const Directory &first, const Directory &second) noexcept;
 // 读取受管清单，文件大小须在上限以内。

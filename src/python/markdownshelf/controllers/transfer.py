@@ -1,10 +1,10 @@
 from PySide6.QtCore import QObject
 
-from _markdownshelf_core import Import, ImportOptions, ImportResolution
+from _markdownshelf_core import Export, ExportScope, Import, ImportOptions, ImportResolution
 
 from ..i18n import error_text
 from ..jobs import JobState, Phase, QueueFull
-from ..ui.pages.transfer import ImportDialog
+from ..ui.pages.transfer import ExportDialog, ImportDialog
 
 
 # 窗口在主线程持有。每个模态表单一次只接受一个当前票据的结果。
@@ -13,6 +13,8 @@ class Transfers(QObject):
     shelf: object
     # 原生服务借用本库会话。
     importer: Import
+    # 复用同一库的四范围导出服务。
+    exporter: Export
     # 当前打开的表单，关闭即清空。
     dialog = None
     # 当前后台操作的票据。
@@ -27,6 +29,7 @@ class Transfers(QObject):
         super().__init__(shelf)
         self.shelf = shelf
         self.importer = Import(session)
+        self.exporter = Export(session)
         shelf.window.jobs.updated.connect(self.receive)
 
     # 以非阻塞方式显示窗口模态表单，避免嵌套事件循环。
@@ -41,6 +44,59 @@ class Transfers(QObject):
         self.dialog = dialog
         dialog.finished.connect(self.close_dialog)
         dialog.open()
+
+    # 四个入口在进入选择器前就锁定范围，用户取消目录选择时没有作业。
+    def show_export(self, kind, uuids=(), category=None, epoch=None):
+        if self.dialog:
+            self.dialog.raise_()
+            return
+        scope = ExportScope(kind, list(uuids), category, epoch)
+        titles = {"single": self.tr("导出文档"), "selected": self.tr("导出所选文档"),
+                  "category": self.tr("导出分类及子分类"), "all": self.tr("导出整库")}
+        dialog = ExportDialog(self.shelf.window, titles[kind])
+        self.dialog = dialog
+        dialog.submit = self.export
+        dialog.preview = lambda folder: self.preview_export(scope, folder)
+        dialog.finished.connect(self.close_dialog)
+        dialog.open()
+        dialog.choose()
+
+    # 变更目标立即使旧计划失效，预览仅读取正式版本。
+    def preview_export(self, scope, folder):
+        dialog, service = self.dialog, self.exporter
+        self.plan = None
+        dialog.listing.clear()
+
+        # 预先生成用于呈现的路径文本，不把数据库连接传回主线程。
+        def prepare(ctx):
+            plan = service.plan(scope, folder, ctx.cancel_token)
+            entries = plan.entries
+            return plan, len(entries), "\n".join(str(entry.path) for entry in entries)
+
+        # 即使范围没有文档也能改选目录或关闭。
+        def display(value):
+            self.plan, count, text = value
+            dialog.confirm.setEnabled(bool(count))
+            dialog.listing.setPlainText(text)
+            dialog.status.setText(self.tr("共 {} 篇 · 新建目录 {}").format(count, self.plan.destination)
+                                  if count else self.tr("范围内没有可导出的文档。"))
+
+        self.start(self.tr("预览导出目录"), prepare, display)
+
+    # 只有已交付的预览才能发布，发布点由核心和取消令牌竞争。
+    def export(self):
+        plan, service = self.plan, self.exporter
+        if not plan or self.ticket:
+            return
+
+        # 结果保留完整导出目录，用户可复制到文件管理器。
+        def done(report):
+            self.finish(report, self.tr("已导出 {} 篇 · {} 张图片 · {} 条警告")
+                        .format(report.committed, report.images, len(report.image_issues) + len(report.link_issues)))
+            self.dialog.report.moveCursor(self.dialog.report.textCursor().MoveOperation.Start)
+            self.dialog.report.insertPlainText(str(plan.destination) + "\n")
+
+        self.start(self.tr("导出 Markdown"), lambda ctx: service.run(plan, ctx.cancel_token, ctx.transfer_progress), done)
 
     # 主动撤销扫描并解除旧票据关联。
     def close_dialog(self):
@@ -83,7 +139,17 @@ class Transfers(QObject):
         dialog.controls.setEnabled(True)
         dialog.confirm.setEnabled(self.plan is not None)
         if update.error:
-            dialog.status.setText(error_text(update.error.code))
+            message = {
+                "content.stale_selection": self.tr("范围已变化，请重新选择并预览。"),
+                "export.stale": self.tr("来源或目标已变化，请重新预览。"),
+                "export.library": self.tr("请选择文档库之外的目标目录。"),
+                "export.long_path": self.tr("输出路径过长，请选择较短的目标目录。"),
+                "export.io": self.tr("无法写入或目标已被占用，请重新选择目录。"),
+            }.get(update.error.message_key, error_text(update.error.code))
+            dialog.status.setText(message)
+            if isinstance(dialog, ExportDialog):
+                self.plan = None
+                dialog.confirm.setEnabled(False)
         elif state == JobState.CANCELLED:
             dialog.status.setText(self.tr("已取消"))
         else:
@@ -200,7 +266,8 @@ class Transfers(QObject):
         if not key:
             return ""
         return {
-            "": "", "link.unrecognized": self.tr("无法唯一识别链接"), "link.already_valid": self.tr("内部链接已有效"),
+            "link.outside": self.tr("链接目标不在导出范围"),
+            "link.unrecognized": self.tr("无法唯一识别链接"), "link.already_valid": self.tr("内部链接已有效"),
             "link.unsupported_format": self.tr("不支持的链接格式"), "link.target_missing": self.tr("链接目标不存在"),
             "image.missing": self.tr("找不到本地图片"), "image.offline": self.tr("离线保留外部图片"),
             "image.location": self.tr("图片位置不受支持"), "image.size": self.tr("图片超出大小限制"),

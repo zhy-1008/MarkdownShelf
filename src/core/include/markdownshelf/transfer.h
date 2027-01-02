@@ -185,4 +185,59 @@ class Import {
     // 服务不拥有库连接，所有读写都通过会话。
     LibrarySession &session_;
 };
+
+// 导出选择使用稳定身份，选择集可附加书架捕获的内容版本。
+struct ExportScope {
+    // single、selected、category 或 all。
+    std::string kind;
+    // 单篇或多选范围的文档 UUID。
+    std::vector<std::string> uuids;
+    // 指定分类含后代时传入实际分类 UUID。
+    std::optional<std::string> category_uuid;
+    // 书架选择时的版本，防止全选范围漂移。
+    std::optional<std::int64_t> content_epoch;
+};
+
+// 预览中的正式文档与最终相对路径，按内部稳定 ID 顺序交付。
+struct ExportEntry {
+    // 原文档身份，供内部链接解析。
+    std::string uuid;
+    // 本次读取的正式修订。
+    std::int64_t revision;
+    // 已分配名称和分类层级，不含输出根。
+    std::filesystem::path path;
+};
+
+// 仅由核心生成的只读计划，跨线程持有值，预览不保持文件或数据库锁。
+struct ExportPlan {
+    // 本次预览身份。
+    std::string plan_id;
+    // 关联的独占库。
+    std::string library_uuid;
+    // 正式数据快照版本。
+    std::int64_t content_epoch;
+    // 最终发布到的新目录。
+    std::filesystem::path destination;
+    // 调用时复核的目标父目录物理身份。
+    std::string parent_key;
+    // 全部相对输出路径。
+    std::vector<ExportEntry> entries;
+};
+
+// 四种范围共用一个同步导出服务，后台线程调用，服务寿命不得超过库会话。
+class Export {
+  public:
+    // 借用当前独占库，不接管关闭责任。
+    explicit Export(LibrarySession &session) : session_(session) {}
+    // 只读决定目标路径，目标父目录必须已存在，选择失效时抛错。
+    ExportPlan plan(const ExportScope &scope, const std::filesystem::path &parent,
+                    CancelToken *token = nullptr);
+    // 复核计划并在同卷暂存，成功才一次发布。过期、取消和 I/O 失败不覆盖已有文件。
+    TransferReport run(const ExportPlan &plan, CancelToken *token = nullptr,
+                       const TransferProgress &progress = {});
+
+  private:
+    // 后台任务期间由绑定或调用方保持存活的会话。
+    LibrarySession &session_;
+};
 } // namespace markdownshelf

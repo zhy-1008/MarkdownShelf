@@ -145,7 +145,7 @@ class ShelfController(QObject):
         page.multiple.clicked.connect(self.multi)
         page.commands["clear"].clicked.connect(page.view.reset_selection)
         page.commands["all"].clicked.connect(self.select_all)
-        for command in ("move", "favorite", "tags"):
+        for command in ("move", "favorite", "tags", "export"):
             page.commands[command].clicked.connect(lambda _, key=command: self.batch(key))
         page.view.opened.connect(self.open_document)
         page.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -162,6 +162,7 @@ class ShelfController(QObject):
         self.preferences = Settings(self, themes, session.info)
         self.transfers = Transfers(self, session)
         page.import_requested.connect(self.transfers.show_import)
+        page.export_requested.connect(lambda: self.transfers.show_export("all"))
         window.commands.attach(self)
         self.refresh_navigation()
 
@@ -596,7 +597,7 @@ class ShelfController(QObject):
         page.actions.setVisible(not page.view.multi)
         page.batch.setVisible(page.view.multi)
         page.selected.setText(self.tr("正在全选…") if self.selecting else self.tr("已选 {} 篇").format(count))
-        for key in ("move", "tags", "favorite"):
+        for key in ("move", "tags", "favorite", "export"):
             page.commands[key].setEnabled(bool(count) and not self.selecting)
         favorites = sum(self.model.items[r.row()].favorite for r in rows)
         page.commands["favorite"].setText(self.tr("取消收藏") if favorites == count else
@@ -616,6 +617,9 @@ class ShelfController(QObject):
             self.edit_tags(items, epoch)
             return
         ids = [item.uuid for item in items]
+        if action == "export":
+            self.transfers.show_export("selected", ids, epoch=epoch)
+            return
         docs, category, value = self.docs, None, None
         if action == "move":
             dialog = Dialog(self.window, self.tr("移动 {} 篇文档").format(len(ids)), self.tr("移动"))
@@ -660,6 +664,7 @@ class ShelfController(QObject):
         popup = menu(view, item.title)
         popup.addAction(self.tr("编辑标签"), lambda: self.edit_tags([item]))
         popup.addAction(self.tr("打开文档"), lambda: self.open_document(item.uuid))
+        popup.addAction(self.tr("导出文档"), lambda: self.transfers.show_export("single", [item.uuid]))
         popup.addAction(self.tr("取消收藏") if item.favorite else self.tr("加入收藏"),
                         lambda: self.favorite(item.uuid, not item.favorite))
         popup.exec(view.viewport().mapToGlobal(point))
@@ -759,6 +764,9 @@ class ShelfController(QObject):
 
     # 拖放只发目标层及最终位置，改名、删除不自行改 Qt 行或链接。
     def category(self, action, key=None, parent=None, position=0):
+        if action == "export":
+            self.transfers.show_export("category", category=key)
+            return
         service = self.taxonomy
         if action == "delete":
             self.submit(self.tr("检查分类"), lambda: service.preview_delete_category(key), self._delete)

@@ -129,6 +129,8 @@ class Shelf(QWidget):
     create_requested = Signal()
     # 工具栏和空书架共享批量导入入口。
     import_requested = Signal()
+    # 用户请求将整库正式文档导出到新目录。
+    export_requested = Signal()
     # 在原分类或收藏中增减合取标签。
     filter_requested = Signal()
     # 组合筛选菜单入口。
@@ -251,7 +253,7 @@ class Shelf(QWidget):
         self.commands = {}
         for key, title in (("clear", self.tr("取消多选")), ("all", self.tr("全选")),
                            ("move", self.tr("移动分类")), ("tags", self.tr("编辑标签")),
-                           ("favorite", self.tr("加入收藏"))):
+                           ("favorite", self.tr("加入收藏")), ("export", self.tr("导出"))):
             button = Button(title, "flat", "close", compact=True) if key == "clear" else Button(title, "flat")
             self.commands[key] = button
             self.batch.layout().addWidget(button)
@@ -302,6 +304,9 @@ class Shelf(QWidget):
         transfer = Button(self.tr("导入"), "flat", "import")
         transfer.clicked.connect(self.import_requested)
         line.addWidget(transfer)
+        export = Button(self.tr("导出整库"), "flat")
+        export.clicked.connect(self.export_requested)
+        line.addWidget(export)
         line.addWidget(self._new_button())
         line.addWidget(ThemeButton(themes))
         return top

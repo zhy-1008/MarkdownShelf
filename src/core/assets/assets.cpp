@@ -282,6 +282,14 @@ DELETE FROM asset_pending WHERE uuid IN (SELECT uuid FROM asset_gc);
 }
 } // namespace
 
+// 使用调用方的快照，避免导出途中另开连接看到更新的资产目录。
+std::pair<std::string, std::string>
+detail::export_asset(db::Connection &db, const LibraryInfo &info, const std::string &uuid) {
+    check_uuid(uuid);
+    auto r = lookup(db, uuid, {});
+    return {r.path, checked(info.root / "assets" / r.path, r)};
+}
+
 // 导入覆盖前也需要建立版本表，即使旧正文没有任何图片。
 void detail::ensure_assets(db::Connection &db) {
     ensure(db);

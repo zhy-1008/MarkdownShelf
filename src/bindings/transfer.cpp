@@ -70,6 +70,31 @@ void bind_transfer(py::module_ &module) {
         .def_readonly("image_issues", &TransferReport::image_issues)
         .def_readonly("cancelled", &TransferReport::cancelled)
         .def_readonly("cleanup_pending", &TransferReport::cleanup_pending);
+    py::class_<ExportScope>(module, "ExportScope")
+        .def(py::init<std::string, std::vector<std::string>, std::optional<std::string>,
+                      std::optional<std::int64_t>>(),
+             py::arg("kind"), py::arg("uuids") = std::vector<std::string>{},
+             py::arg("category_uuid") = py::none(), py::arg("content_epoch") = py::none())
+        .def_readonly("kind", &ExportScope::kind)
+        .def_readonly("uuids", &ExportScope::uuids)
+        .def_readonly("category_uuid", &ExportScope::category_uuid)
+        .def_readonly("content_epoch", &ExportScope::content_epoch);
+    py::class_<ExportEntry>(module, "ExportEntry")
+        .def_readonly("uuid", &ExportEntry::uuid)
+        .def_readonly("revision", &ExportEntry::revision)
+        .def_readonly("path", &ExportEntry::path);
+    py::class_<ExportPlan>(module, "ExportPlan")
+        .def_readonly("plan_id", &ExportPlan::plan_id)
+        .def_readonly("library_uuid", &ExportPlan::library_uuid)
+        .def_readonly("content_epoch", &ExportPlan::content_epoch)
+        .def_readonly("destination", &ExportPlan::destination)
+        .def_readonly("entries", &ExportPlan::entries);
+    py::class_<Export>(module, "Export")
+        .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
+        .def("plan", &Export::plan, py::arg("scope"), py::arg("destination"),
+             py::arg("cancel_token") = py::none(), Release())
+        .def("run", &Export::run, py::arg("plan"), py::arg("cancel_token") = py::none(),
+             py::arg("progress_sink") = py::none(), Release());
     py::class_<Import>(module, "Import")
         .def(py::init<LibrarySession &>(), py::keep_alive<1, 2>())
         .def_static("title", &Import::title, py::arg("item"),

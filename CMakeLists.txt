@@ -84,7 +84,7 @@ set_property(SOURCE src/core/domain/library.cpp APPEND PROPERTY OBJECT_DEPENDS
 
 # 本机中文 MSVC 的 /showIncludes 前缀在部分 Ninja 版本下无法识别，显式同步跨目标值类型。
 set_property(SOURCE src/core/transfer/source.cpp src/core/transfer/markdown.cpp src/core/transfer/import.cpp
-    src/bindings/transfer.cpp tests/cpp/test_transfer.cpp APPEND PROPERTY OBJECT_DEPENDS
+    src/core/transfer/export.cpp src/bindings/transfer.cpp tests/cpp/test_transfer.cpp APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/include/markdownshelf/transfer.h")
 
 add_library(markdownshelf_core STATIC
@@ -105,6 +105,7 @@ add_library(markdownshelf_core STATIC
     src/core/transfer/source.cpp
     src/core/transfer/markdown.cpp
     src/core/transfer/import.cpp
+    src/core/transfer/export.cpp
     src/core/domain/document_tags.cpp
     src/core/domain/categories.cpp
     src/core/domain/settings.cpp

@@ -27,8 +27,9 @@ class CancelToken {
     void check() const;
 
   private:
-    // 仅重建服务可在最终校验后接管令牌。
+    // 索引切换和目录发布都在最后一次校验后接管令牌。
     friend class Search;
+    friend class Export;
     // 单次任务的互斥终态，避免发布与取消同时获准。
     enum class State {
         // 可以取消。

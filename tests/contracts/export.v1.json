@@ -1,0 +1,8 @@
+{
+  "scopes": ["single", "selected", "category", "all"],
+  "reserved": ["assets", "未分类"],
+  "stale": "content.stale_selection",
+  "io": "export.io",
+  "outside": "link.outside",
+  "missing": "image.missing"
+}

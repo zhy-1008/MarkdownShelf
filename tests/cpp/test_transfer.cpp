@@ -59,6 +59,28 @@ TEST_F(ContentTest, ImportConnectedGroup) {
     EXPECT_TRUE(result.items[0].rolled_back);
     EXPECT_EQ(result.link_summary.at("converted"), 0U);
 }
+// 按稳定身份分配重名路径，发布前取消不得留下暂存和用户可见结果。
+TEST_F(ContentTest, ExportNamingAndCancel) {
+    Document docs(*session_);
+    auto first = docs.create("A"), second = docs.create("a");
+    Export service(*session_);
+    auto plan = service.plan({"selected", {second.uuid, first.uuid}, {}, {}}, parent_);
+    ASSERT_EQ(plan.entries.size(), 2U);
+    EXPECT_EQ(plan.entries[0].path.generic_u8string(), "未分类/A.md");
+    EXPECT_EQ(plan.entries[1].path.generic_u8string(), "未分类/a (2).md");
+    CancelToken token;
+    EXPECT_THROW(service.run(plan, &token,
+                             // 第一篇暂存后触发取消。
+                             [&](auto, auto) { token.cancel(); }),
+                 LibraryError);
+    EXPECT_FALSE(std::filesystem::exists(plan.destination));
+    for (const auto &item : std::filesystem::directory_iterator(parent_))
+        EXPECT_NE(item.path().filename().u8string().find(".markdownshelf-stage-"), 0U);
+    auto result = service.run(plan);
+    EXPECT_EQ(result.committed, 2U);
+    EXPECT_TRUE(std::filesystem::exists(plan.destination / plan.entries[1].path));
+    EXPECT_THROW(service.run(plan), LibraryError);
+}
 } // namespace markdownshelf::tests
 
 #if defined(_MSC_VER) && !defined(__clang__)

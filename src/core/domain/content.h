@@ -41,6 +41,9 @@ void normalize(std::string &text);
 std::string excerpt(const std::string &text);
 // 在写事务内确保版本、图片及三种保留关系同时可用。
 void ensure_assets(db::Connection &db);
+// 在导出读快照中核验资源归属，返回受控的文件名和已校验的字节。
+std::pair<std::string, std::string> export_asset(db::Connection &db, const LibraryInfo &info,
+                                                 const std::string &uuid);
 // 校验字段和方向，将字段转换为受信任的列名。
 std::string sort_column(const SortSpec &sort);
 // 从当前事务取得库默认排序，避免搜索另起读快照。
