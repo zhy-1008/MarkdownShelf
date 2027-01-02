@@ -127,6 +127,8 @@ class Shelf(QWidget):
     sort_requested = Signal(str, str)
     # 新建单篇文档。
     create_requested = Signal()
+    # 工具栏和空书架共享批量导入入口。
+    import_requested = Signal()
     # 在原分类或收藏中增减合取标签。
     filter_requested = Signal()
     # 组合筛选菜单入口。
@@ -265,7 +267,12 @@ class Shelf(QWidget):
         self.empty.layout().addStretch()
         self.empty.layout().addWidget(label(self.tr("还没有该范围的文档"), "subtitle"),
                                       alignment=Qt.AlignmentFlag.AlignCenter)
-        self.empty.layout().addWidget(self._new_button(), alignment=Qt.AlignmentFlag.AlignCenter)
+        actions = bar(self.tr("添加文档"))
+        add = Button(self.tr("导入文档"), "flat", "import")
+        add.clicked.connect(self.import_requested)
+        actions.layout().addWidget(add)
+        actions.layout().addWidget(self._new_button())
+        self.empty.layout().addWidget(actions, alignment=Qt.AlignmentFlag.AlignCenter)
         self.empty.layout().addStretch()
         main.addWidget(self.empty, 1)
         self.empty.hide()
@@ -277,7 +284,7 @@ class Shelf(QWidget):
         button.clicked.connect(self.create_requested)
         return button
 
-    # 尚未接入的入口明确禁用，不向用户呈现可提交的假操作。
+    # 书架工具栏与快捷键使用同一套业务入口。
     def _toolbar(self, themes):
         top = bar(self.tr("书架工具栏"))
         top.setFixedHeight(M["bar"])
@@ -293,7 +300,7 @@ class Shelf(QWidget):
         line.addWidget(search, 1)
         line.addStretch()
         transfer = Button(self.tr("导入"), "flat", "import")
-        transfer.setEnabled(False)
+        transfer.clicked.connect(self.import_requested)
         line.addWidget(transfer)
         line.addWidget(self._new_button())
         line.addWidget(ThemeButton(themes))

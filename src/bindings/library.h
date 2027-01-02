@@ -13,3 +13,6 @@ void bind_taxonomy(pybind11::module_ &module);
 
 // 注册全文查询的值类型与可跨线程取消的服务。
 void bind_search(pybind11::module_ &module);
+
+// 注册导入导出服务和无连接的计划值。
+void bind_transfer(pybind11::module_ &module);

@@ -95,6 +95,7 @@ add_library(markdownshelf_core STATIC
     src/core/domain/documents.cpp
     src/core/domain/drafts.cpp
     src/core/assets/assets.cpp
+    src/core/transfer/source.cpp
     src/core/domain/document_tags.cpp
     src/core/domain/categories.cpp
     src/core/domain/settings.cpp
@@ -117,7 +118,7 @@ if(MARKDOWNSHELF_BUILD_BINDINGS)
 
     pybind11_add_module(_markdownshelf_core NO_EXTRAS
         src/bindings/module.cpp src/bindings/library.cpp src/bindings/documents.cpp
-        src/bindings/taxonomy.cpp src/bindings/search.cpp)
+        src/bindings/taxonomy.cpp src/bindings/search.cpp src/bindings/transfer.cpp)
     target_link_libraries(_markdownshelf_core PRIVATE markdownshelf_core)
     markdownshelf_compile_options(_markdownshelf_core)
     install(TARGETS _markdownshelf_core LIBRARY DESTINATION . RUNTIME DESTINATION .)
@@ -135,6 +136,7 @@ if(BUILD_TESTING)
         tests/cpp/test_abi_probe.cpp
         tests/cpp/test_sqlite.cpp
         tests/cpp/test_documents.cpp
+        tests/cpp/test_transfer.cpp
         tests/cpp/test_search.cpp
         tests/cpp/test_rebuild.cpp
         tests/cpp/test_categories.cpp

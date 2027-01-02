@@ -20,6 +20,7 @@ from .tags import TagController
 from .search import SearchController
 from .workspace import Workspace
 from .settings import Settings
+from .transfer import Transfers
 from ..ui.theme.tokens import METRICS as M
 
 
@@ -104,6 +105,8 @@ class ShelfController(QObject):
     count: object
     # 本库共享的图片服务，后台任务按编辑会话持有文件。
     assets: Asset
+    # 本窗口的导入导出控制器。
+    transfers: Transfers
 
     # 构造时绑定一份库会话，读完导航值再校正已失效的分类和标签。
     def __init__(self, window, session, themes, library_button):
@@ -157,6 +160,8 @@ class ShelfController(QObject):
         self.search = SearchController(self, session, themes)
         self.workspace = Workspace(self, themes)
         self.preferences = Settings(self, themes, session.info)
+        self.transfers = Transfers(self, session)
+        page.import_requested.connect(self.transfers.show_import)
         window.commands.attach(self)
         self.refresh_navigation()
 

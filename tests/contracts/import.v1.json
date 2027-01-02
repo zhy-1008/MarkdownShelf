@@ -1,0 +1,7 @@
+{
+  "encodings": ["UTF-8", "GB18030", "Big5"],
+  "extensions": [".md", ".markdown", ".txt"],
+  "actions": ["create", "skip", "update"],
+  "cancel": "Cancelled",
+  "empty_title": "InvalidInput"
+}

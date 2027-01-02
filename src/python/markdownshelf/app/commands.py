@@ -38,7 +38,7 @@ COMMANDS = (
     Command("undo", "Ctrl+Z", "撤销当前输入", "web"),
     Command("redo", "Ctrl+Y", "重做当前输入", "web"),
     Command("open", "Ctrl+O", "打开文档库", "window"),
-    Command("import", "Ctrl+I", "批量导入（暂不可用）", "library"),
+    Command("import", "Ctrl+I", "批量导入", "library"),
     Command("all", "Ctrl+A", "书架全选当前筛选结果", "shelf"),
     Command("read", "Enter", "书架打开选中文档", "shelf"),
     Command("deselect", "Esc", "清除书架选择", "shelf"),
@@ -85,7 +85,7 @@ class Commands(QObject):
             "new": shelf.create, "save": ws.manual, "find": ws.find, "search": shelf.search.show,
             "nextTab": lambda: ws.cycle(1), "previousTab": lambda: ws.cycle(-1),
             "closeTab": lambda: ws.remove([ws.current]), "home": shelf.home,
-            "navigation": lambda: shelf.page.toggle(0), "import": self.unavailable,
+            "navigation": lambda: shelf.page.toggle(0), "import": shelf.transfers.show_import,
             "all": shelf.select_all, "read": view.open_current, "deselect": view.reset_selection,
             "query": shelf.search.request, "nextMatch": lambda: panel.step("next"),
             "previousMatch": lambda: panel.step("previous"), "dismissFind": lambda: panel.step("clear"),
@@ -111,10 +111,6 @@ class Commands(QObject):
         else:
             self.maximized = self.window.isMaximized()
             self.window.showFullScreen()
-
-    # 后续导入服务接入前提供明确反馈，避免 Web 控件把该组合键解释成斜体。
-    def unavailable(self):
-        self.window.statusBar().showMessage(self.tr("批量导入暂不可用。"))
 
     # 只允许可见页面处理局部按键，编辑器隐藏时不借用上次活动文档。
     def matches(self, scope, widget):

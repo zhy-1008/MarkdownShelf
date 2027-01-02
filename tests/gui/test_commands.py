@@ -55,7 +55,8 @@ def test_library_keys(desktop, qtbot):
     ctrl(qtbot, view, Qt.Key.Key_N)
     assert len(dialogs) == 1 and not view.selectedIndexes()
     ctrl(qtbot, view, Qt.Key.Key_I)
-    assert "批量导入" in window.statusBar().currentMessage()
+    assert shelf.transfers.dialog.windowTitle() == "批量导入"
+    shelf.transfers.dialog.reject()
     ctrl(qtbot, view, Qt.Key.Key_Backslash)
     assert shelf.page.nav.isHidden()
     qtbot.keyClick(view, Qt.Key.Key_F11)

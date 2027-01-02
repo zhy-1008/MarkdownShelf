@@ -24,8 +24,12 @@ Id now_ms() {
         .count();
 }
 
+} // namespace
+
+using detail::normalize;
+
 // 先检查原始 UTF-8，再把 CRLF 和独立 CR 原地收缩为 LF。
-void normalize(std::string &text) {
+void detail::normalize(std::string &text) {
     if (!text.empty() && !platform::valid_utf8(text)) {
         throw LibraryError(Code::invalid_input, "document.invalid_body");
     }
@@ -42,8 +46,6 @@ void normalize(std::string &text) {
     }
     text.resize(end);
 }
-
-} // namespace
 
 // Windows CNG 一次性计算正文或查询签名的 SHA-256，不经过系统代码页。
 std::string detail::digest(std::string &text) {

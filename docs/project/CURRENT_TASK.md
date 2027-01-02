@@ -6,6 +6,8 @@
 
 ## 当前功能与阶段
 
+阶段四已完成至 P4.1。[阶段四测试与教学进度](../testing/stage4.md)
+
 阶段三已完成至 P3.23。[阶段三测试与教学进度](../testing/stage3.md)
 
 阶段三所有界面遵循[天蓝书架设计稿](../uidesign/MarkdownShelf-UI-SkyBlue.pdf)，浅色第 1–45 页、深色第 46–90 页。以第 44–45、89–90 页统一颜色、文字、焦点及交互。业务边界与分期以 V4.0 为准。
@@ -15,6 +17,8 @@
 阶段一 P1.1 至 P1.7 已结束。P1.5 至 P1.7 按用户指示逐项直接提交，无需另等交付验收。[阶段一测试与教学汇总](../testing/stage1.md)
 
 ## 需求与测试
+
+P4.1 导入扫描、标题可编辑预览和查重计划 · [讲解](../development/P4.1_import_plan.md) · [验证](../testing/P4.1_import_plan.md)
 
 P3.23 设置页面与配置编辑 · [讲解](../development/P3.23_settings.md) · [验证](../testing/P3.23_settings.md)
 
@@ -95,6 +99,18 @@ P3.1 Design Tokens、ThemeManager 和基础组件 · [讲解](../development/P3.
 [P1.3 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p13-文件夹库初始化与检查)列出 REQ-P1.3-01 至 REQ-P1.3-07，关联 T01 的文件夹库部分、T11 的未来 schema 拒绝写入和 T18 的 C++/Python 契约。另见 [P1.3 学习文档](../development/P1.3_library_foundation.md)和 [P1.3 验证记录](../testing/P1.3_library_foundation.md)。
 
 [P1.2 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p12-c-sqlite-基础)包含 REQ-P1.2-01 至 REQ-P1.2-06 和对应测试。另见 [P1.2 学习文档](../development/P1.2_sqlite_foundation.md)、[P1.2 验证记录](../testing/P1.2_sqlite_foundation.md)和[决策记录](DECISIONS.md)。前置功能见 [P1.1 需求映射](../requirements/ACCEPTANCE_CHECKLIST.md#p11-可重复构建与最小绑定)及 [P1.1 验证记录](../testing/P1.1_build_and_abi.md)。
+
+## P4.1 至 P4.3 实施方案
+
+2027-01-02 用户授权逐项实现并直接提交，免本轮逐项批准和验收。共用 §1.1–1.2、§2.1–2.4、§3.1–3.4、§4.1–4.4、§9.1–9.3、§10.1、§10.5、§12。复用 P1.6 后台队列、P2 文档与索引、P3 书架和资源服务。清单明细原至 P3.23，以下各补录 01–04。按 README 严格构建暂存，运行双配置 CTest、pytest 和 Node 回归，各项自审、讲解并提交。
+
+| 功能与需求 | 章节、设计稿和文件 | 约束与验收 |
+| --- | --- | --- |
+| P4.1 · REQ-P4.1-01–04 | §7.1，第 18、63 页。core/transfer、bindings、app/commands、controllers、ui/pages、models | T07。只读计划，身份去重、解码、查重、重算保留各行标题，验证无写入、错误和取消。 |
+| P4.2 · REQ-P4.2-01–04 | §5.3–5.4、§6.2、§7.1–7.2。core/transfer、domain、assets、bindings、jobs、controllers、ui/pages、tests/perf | T07、T14、T17。重验身份、标题、版本与资产，连通组共同提交，复查 H1、搜索、链接、缺图、回滚、取消及万篇负载。 |
+| P4.3 · REQ-P4.3-01–04 | §5.4、§7.3，第 20、65 页。core/transfer、bindings、controllers、ui/pages | T08。实际走通单篇、多选、分类与整库预览，验证同名、可读性、相对链接及图、取消和发布失败。 |
+
+共用天蓝书架第 44–45、89–90 页。P3.22 的 Ctrl+I 占位在 P4.1 启用。导入覆盖需要保留旧正文，本轮仅写入保护版本，历史浏览与恢复仍归 P4.4。规格未改。
 
 ## P3.21 至 P3.23 实施方案
 
@@ -265,6 +281,8 @@ P3.16 编码前实测 Vditor 4.0.1。未保存的「📚 [SQLite 官方文档](h
 
 ## 已完成内容
 
+P4.1 导入扫描、标题可编辑预览和查重计划。Ctrl+I、工具栏与空书架共享后台扫描。按物理来源找回改题，按字节核对同批与库内重复。
+
 P3.23 设置页面与配置编辑。普通五类设置与高级诊断分区。全局配置按字段合并，库排序通过写队列更新，工作区保留自己的视图。恢复窗口位置与尺寸，正式保存间隔独立于草稿保护。
 
 P3.22 固定快捷键命令注册及编辑器路由。窗口按命令和焦点分发，输入框保留原生操作，Web 只接收三项编辑键。Ctrl+I 预留批量导入。
@@ -346,6 +364,8 @@ P1.6 已接入有界任务调度、按库串行写、进度合并、取消和提
 P1.7 已锁定本地 Vditor 4.0.1 分发资源与许可。通过 `python -m markdownshelf --editor-probe` 运行独立内存样机。验证 IR、纯源码、图片、主题、消息时序、字符偏移和资源隔离。默认入口保持原有应用壳，样机不持久化正文。
 
 ## 已执行测试
+
+P4.1 Debug、Release 各通过 56 项 CTest、261 项 pytest，0 失败、0 跳过。Node 24 项通过。[验证记录](../testing/P4.1_import_plan.md)
 
 P3.23 Debug、Release 各通过 55 项 CTest、258 项 pytest，0 失败、0 跳过。Node 24 项通过。[验证记录](../testing/P3.23_settings.md)
 
@@ -433,4 +453,4 @@ P1.7 Debug 和 Release 各通过 26 项 CTest、88 项 pytest，含 8 项真实 
 
 ## 当前待处理事项与下一步
 
-本轮直接提交授权至 P3.23，阶段三已结束。下一项为 P4.1 导入扫描、标题可编辑预览和查重计划，尚未开始。后续界面继续遵循天蓝书架设计稿。
+本轮直接提交授权至 P4.3。P4.1 已提交预览实现，下一项 P4.2 导入提交、图片/内部链接转换和精确报告。

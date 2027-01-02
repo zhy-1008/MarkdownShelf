@@ -35,6 +35,8 @@ std::string display_name(std::string_view input);
 std::string name_key(const std::string &name);
 // 按原始字节计算十六进制摘要，借用缓冲至平台调用结束。
 std::string digest(std::string &text);
+// 验证正文 UTF-8 并将换行规范化为 LF。
+void normalize(std::string &text);
 // 校验字段和方向，将字段转换为受信任的列名。
 std::string sort_column(const SortSpec &sort);
 // 从当前事务取得库默认排序，避免搜索另起读快照。
